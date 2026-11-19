@@ -1289,275 +1289,278 @@ export function App(): React.ReactElement {
           </div>
         </header>
 
-        {/* Main Balanced 4-Zone Mobile Portrait Stage */}
-        <main className="flex min-h-0 flex-1 flex-col items-center justify-evenly gap-2 px-3.5 py-2 sm:gap-2.5">
-          {/* Flush Floating Scoreboard */}
-          <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-2">
-            {/* Left: High Score */}
-            <div className="glass-arcade flex items-center gap-1.5 rounded-xl px-2.5 py-1">
-              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-400/15 text-amber-300">
-                <Crown className="h-3 w-3" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[8px] font-semibold uppercase tracking-wider text-slate-300/80">
-                  {t.record}
+        {/* Unified Equal-Spacing Stage (Scoreboard · Board · Tray · Power-Ups · Banner) */}
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-evenly px-3.5 py-0">
+          <main className="contents">
+            {/* Flush Floating Scoreboard */}
+            <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-2">
+              {/* Left: High Score */}
+              <div className="glass-arcade flex items-center gap-1.5 rounded-2xl px-2.5 py-1.5">
+                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-400/15 text-amber-300">
+                  <Crown className="h-3 w-3" />
                 </div>
-                <div className="font-display tabular-nums truncate text-xs font-extrabold text-amber-300 sm:text-sm">
-                  {highScore}
+                <div className="min-w-0">
+                  <div className="text-[8px] font-semibold uppercase tracking-wider text-slate-300/80">
+                    {t.record}
+                  </div>
+                  <div className="font-display tabular-nums truncate text-xs font-extrabold text-amber-300 sm:text-sm">
+                    {highScore}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Center: Focal Score */}
-            <div className="flex flex-col items-center px-1 text-center">
-              <span className="text-[8px] font-bold uppercase tracking-widest text-cyan-300/90">
-                {mode === 'adventure' ? `${t.levelPrefix} ${level}` : t.score}
-              </span>
-              <span className="font-display tabular-nums bg-gradient-to-b from-white via-slate-100 to-cyan-200 bg-clip-text text-2xl font-black leading-none tracking-tight text-transparent drop-shadow-[0_4px_14px_rgba(34,211,238,0.28)] sm:text-3xl">
-                {score}
-              </span>
-            </div>
-
-            {/* Right: Combo & Lines */}
-            <div className="glass-arcade flex items-center justify-end gap-1.5 rounded-xl px-2.5 py-1 text-right">
-              <div className="min-w-0">
-                <div className="text-[8px] font-semibold uppercase tracking-wider text-slate-300/80">
-                  {t.combo}
-                </div>
-                <div className="font-display tabular-nums flex items-baseline justify-end gap-1 text-xs font-extrabold text-cyan-300 sm:text-sm">
-                  <span>x{Math.max(1, combo)}</span>
-                  <span className="text-[9px] font-semibold text-slate-300/75">· {linesCleared}</span>
-                </div>
-              </div>
-              <div
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition ${
-                  combo >= 2
-                    ? 'bg-amber-400/25 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
-                    : 'bg-cyan-400/15 text-cyan-300'
-                }`}
-              >
-                <Flame className="h-3 w-3" />
-              </div>
-            </div>
-          </div>
-
-          {/* Adventure Level Objective Strip */}
-          {mode === 'adventure' && (
-            <div className="glass-arcade w-full rounded-xl border-violet-400/25 px-3 py-1">
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="font-display font-bold text-violet-200">
-                  {t.levelPrefix} {level}
+              {/* Center: Focal Score */}
+              <div className="flex flex-col items-center px-1 text-center">
+                <span className="text-[8px] font-bold uppercase tracking-widest text-cyan-300/90">
+                  {mode === 'adventure' ? `${t.levelPrefix} ${level}` : t.score}
                 </span>
-                <span className="tabular-nums text-[9px] font-semibold text-slate-200">
-                  {t.totalLabel}: {adventureTotalScore + score}
+                <span className="font-display tabular-nums bg-gradient-to-b from-white via-slate-100 to-cyan-200 bg-clip-text text-2xl font-black leading-none tracking-tight text-transparent drop-shadow-[0_4px_14px_rgba(34,211,238,0.28)] sm:text-3xl">
+                  {score}
                 </span>
               </div>
-              <div className="mt-1 grid grid-cols-2 gap-2.5 text-[9px]">
-                <div>
-                  <div className="flex justify-between text-slate-200">
-                    <span>{t.pointsLabel}</span>
-                    <span className="tabular-nums font-bold text-white">
-                      {score}/{adventureMeta.targetScore}
-                    </span>
+
+              {/* Right: Combo & Lines */}
+              <div className="glass-arcade flex items-center justify-end gap-1.5 rounded-2xl px-2.5 py-1.5 text-right">
+                <div className="min-w-0">
+                  <div className="text-[8px] font-semibold uppercase tracking-wider text-slate-300/80">
+                    {t.combo}
                   </div>
-                  <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-400 transition-all duration-300"
-                      style={{ width: `${adventureScorePct}%` }}
-                    />
+                  <div className="font-display tabular-nums flex items-baseline justify-end gap-1 text-xs font-extrabold text-cyan-300 sm:text-sm">
+                    <span>x{Math.max(1, combo)}</span>
+                    <span className="text-[9px] font-semibold text-slate-300/75">· {linesCleared}</span>
                   </div>
                 </div>
-                <div>
-                  <div className="flex justify-between text-slate-200">
-                    <span>{t.linesLabel}</span>
-                    <span className="tabular-nums font-bold text-white">
-                      {linesCleared}/{adventureMeta.targetLines}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
-                      style={{ width: `${adventureLinesPct}%` }}
-                    />
-                  </div>
+                <div
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition ${
+                    combo >= 2
+                      ? 'bg-amber-400/25 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
+                      : 'bg-cyan-400/15 text-cyan-300'
+                  }`}
+                >
+                  <Flame className="h-3 w-3" />
                 </div>
               </div>
             </div>
-          )}
 
-          {/* Inline Recovery Banners when user dismisses Game Over / Level Won modal */}
-          {gameOver && !gameOverModalOpen && (
-            <div className="glass-arcade flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border-rose-400/35 bg-rose-500/15 px-3 py-1 text-[11px] text-rose-100">
-              <span className="font-semibold">
-                {t.noMovesLeft} · <strong className="tabular-nums text-white">{effectiveRunScore}</strong>
-              </span>
-              <div className="flex items-center gap-1.5">
-                {!reviveUsedThisRun && MONETIZATION_CONFIG.rewardedEnabled && (
+            {/* Adventure Level Objective Strip */}
+            {mode === 'adventure' && (
+              <div className="glass-arcade w-full rounded-2xl border-violet-400/25 px-3 py-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-display font-bold text-violet-200">
+                    {t.levelPrefix} {level}
+                  </span>
+                  <span className="tabular-nums text-[9px] font-semibold text-slate-200">
+                    {t.totalLabel}: {adventureTotalScore + score}
+                  </span>
+                </div>
+                <div className="mt-1 grid grid-cols-2 gap-2.5 text-[9px]">
+                  <div>
+                    <div className="flex justify-between text-slate-200">
+                      <span>{t.pointsLabel}</span>
+                      <span className="tabular-nums font-bold text-white">
+                        {score}/{adventureMeta.targetScore}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-400 transition-all duration-300"
+                        style={{ width: `${adventureScorePct}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-slate-200">
+                      <span>{t.linesLabel}</span>
+                      <span className="tabular-nums font-bold text-white">
+                        {linesCleared}/{adventureMeta.targetLines}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
+                        style={{ width: `${adventureLinesPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Inline Recovery Banners when user dismisses Game Over / Level Won modal */}
+            {gameOver && !gameOverModalOpen && (
+              <div className="glass-arcade flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-rose-400/35 bg-rose-500/15 px-3 py-1 text-[11px] text-rose-100">
+                <span className="font-semibold">
+                  {t.noMovesLeft} · <strong className="tabular-nums text-white">{effectiveRunScore}</strong>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {!reviveUsedThisRun && MONETIZATION_CONFIG.rewardedEnabled && (
+                    <button
+                      type="button"
+                      onClick={handleRewardedRevive}
+                      className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-950 transition hover:bg-amber-300"
+                    >
+                      {t.continueBtn}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={handleRewardedRevive}
-                    className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-950 transition hover:bg-amber-300"
+                    onClick={() =>
+                      handleRestartWithInterstitialCheck(
+                        mode,
+                        mode === 'adventure' ? level : 1,
+                        mode === 'adventure' ? adventureTotalScore : 0
+                      )
+                    }
+                    className="rounded-full bg-emerald-400 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-950 transition hover:bg-emerald-300"
                   >
-                    {t.continueBtn}
+                    {t.retryBtn}
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleRestartWithInterstitialCheck(
-                      mode,
-                      mode === 'adventure' ? level : 1,
-                      mode === 'adventure' ? adventureTotalScore : 0
-                    )
-                  }
-                  className="rounded-full bg-emerald-400 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-950 transition hover:bg-emerald-300"
-                >
-                  {t.retryBtn}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {levelWon && !levelCompleteOpen && (
-            <div className="glass-arcade flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-[11px] text-emerald-100">
-              <span className="font-semibold">{t.levelPrefix} {level} {t.levelCompleteShort}</span>
-              <button
-                type="button"
-                onClick={handleAdvanceAdventureLevel}
-                className="rounded-full bg-violet-500 px-3 py-0.5 text-[10px] font-bold text-white transition hover:bg-violet-400"
-              >
-                {t.nextBtn}
-              </button>
-            </div>
-          )}
-
-          {/* Commanding 8x8 Board & Unified 3-Piece Tray */}
-          <GameBoard
-            grid={grid}
-            tray={tray}
-            combo={combo}
-            bombModeActive={bombModeActive}
-            rotateModeActive={rotateModeActive}
-            gameOver={gameOver || levelWon}
-            muted={muted}
-            boardShakeKey={boardShakeKey}
-            lastPlacedKeys={lastPlacedKeys}
-            clearingOverlays={clearingOverlays}
-            burstParticles={burstParticles}
-            floatingPopups={floatingPopups}
-            onPlacePiece={handlePlacePiece}
-            onApplyBomb={handleApplyBomb}
-            onCancelBomb={() => setBombModeActive(false)}
-            onRotatePiece={handleRotatePiece}
-            onCancelRotate={() => setRotateModeActive(false)}
-            selectedPieceUid={selectedPieceUid}
-            onSelectPiece={setSelectedPieceUid}
-          />
-
-          {/* Mobile Thumb-Zone Power-Up Pills */}
-          <div className="grid w-full grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              onClick={handleBombButtonClick}
-              className={`glass-pill flex items-center justify-between gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold transition ${
-                bombModeActive
-                  ? 'border-orange-400/70 bg-orange-500/20 text-white ring-2 ring-orange-400/50'
-                  : 'hover:bg-white/[0.08]'
-              }`}
-            >
-              <span className="flex items-center gap-1">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-orange-400/30 to-rose-500/25 text-orange-300">
-                  <Bomb className="h-3 w-3" />
-                </span>
-                <span className="text-[10px] text-slate-100">{t.bomb}</span>
-              </span>
-              <span
-                className={`tabular-nums rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
-                  powerUps.bomb > 0
-                    ? 'bg-white/10 text-orange-200'
-                    : 'bg-amber-400/20 text-amber-300'
-                }`}
-              >
-                {powerUps.bomb > 0 ? powerUps.bomb : '🎬+1'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRotateButtonClick}
-              className={`glass-pill flex items-center justify-between gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold transition ${
-                rotateModeActive
-                  ? 'border-violet-400/70 bg-violet-500/20 text-white ring-2 ring-violet-400/50'
-                  : 'hover:bg-white/[0.08]'
-              }`}
-            >
-              <span className="flex items-center gap-1">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-violet-400/30 to-fuchsia-500/25 text-violet-300">
-                  <RotateCw className="h-3 w-3" />
-                </span>
-                <span className="text-[10px] text-slate-100">{t.rotate}</span>
-              </span>
-              <span
-                className={`tabular-nums rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
-                  powerUps.rotate > 0
-                    ? 'bg-white/10 text-violet-200'
-                    : 'bg-amber-400/20 text-amber-300'
-                }`}
-              >
-                {powerUps.rotate > 0 ? powerUps.rotate : '🎬+1'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRefreshTray}
-              className="glass-pill flex items-center justify-between gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold transition hover:bg-white/[0.08]"
-            >
-              <span className="flex items-center gap-1">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400/30 to-emerald-500/25 text-cyan-300">
-                  <RefreshCw className="h-3 w-3" />
-                </span>
-                <span className="text-[10px] text-slate-100">{t.refresh}</span>
-              </span>
-              <span
-                className={`tabular-nums rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
-                  powerUps.refresh > 0
-                    ? 'bg-white/10 text-cyan-200'
-                    : 'bg-amber-400/20 text-amber-300'
-                }`}
-              >
-                {powerUps.refresh > 0 ? powerUps.refresh : '🎬+1'}
-              </span>
-            </button>
-          </div>
-        </main>
-
-        {/* Clean Adaptive Bottom Google AdMob Banner Slot */}
-        {bannerStatus.enabled && (
-          <footer className="shrink-0 px-3.5 pb-2.5 pt-1.5">
-            <div className="glass-pill flex min-h-[52px] w-full items-center justify-between gap-2.5 rounded-3xl border-cyan-300/20 bg-slate-950/60 px-3.5 py-2 sm:min-h-[56px]">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className="shrink-0 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-amber-300">
-                  {t.adBadge}
-                </span>
-                <div className="min-w-0">
-                  <div className="truncate text-[11px] font-semibold text-slate-200">
-                    {t.adBannerTitle}
-                  </div>
-                  <div className="truncate text-[10px] text-slate-400">
-                    {t.adBannerSub}
-                  </div>
                 </div>
               </div>
-              <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-                AdMob
-              </span>
+            )}
+
+            {levelWon && !levelCompleteOpen && (
+              <div className="glass-arcade flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-[11px] text-emerald-100">
+                <span className="font-semibold">{t.levelPrefix} {level} {t.levelCompleteShort}</span>
+                <button
+                  type="button"
+                  onClick={handleAdvanceAdventureLevel}
+                  className="rounded-full bg-violet-500 px-3 py-0.5 text-[10px] font-bold text-white transition hover:bg-violet-400"
+                >
+                  {t.nextBtn}
+                </button>
+              </div>
+            )}
+
+            {/* Commanding 8x8 Board & Unified 3-Piece Tray (direct flex siblings via contents) */}
+            <GameBoard
+              grid={grid}
+              tray={tray}
+              combo={combo}
+              bombModeActive={bombModeActive}
+              rotateModeActive={rotateModeActive}
+              gameOver={gameOver || levelWon}
+              muted={muted}
+              boardShakeKey={boardShakeKey}
+              lastPlacedKeys={lastPlacedKeys}
+              clearingOverlays={clearingOverlays}
+              burstParticles={burstParticles}
+              floatingPopups={floatingPopups}
+              onPlacePiece={handlePlacePiece}
+              onApplyBomb={handleApplyBomb}
+              onCancelBomb={() => setBombModeActive(false)}
+              onRotatePiece={handleRotatePiece}
+              onCancelRotate={() => setRotateModeActive(false)}
+              selectedPieceUid={selectedPieceUid}
+              onSelectPiece={setSelectedPieceUid}
+              lang={language}
+            />
+
+            {/* Equal-Aligned Thumb-Zone Power-Up Buttons */}
+            <div className="grid w-full grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={handleBombButtonClick}
+                className={`glass-pill flex h-9 items-center justify-between gap-1 rounded-2xl px-2.5 text-[11px] font-bold transition ${
+                  bombModeActive
+                    ? 'border-orange-400/70 bg-orange-500/20 text-white ring-2 ring-orange-400/50'
+                    : 'hover:bg-white/[0.08]'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-orange-400/30 to-rose-500/25 text-orange-300">
+                    <Bomb className="h-3 w-3" />
+                  </span>
+                  <span className="truncate text-[10px] text-slate-100">{t.bomb}</span>
+                </span>
+                <span
+                  className={`tabular-nums shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                    powerUps.bomb > 0
+                      ? 'bg-white/10 text-orange-200'
+                      : 'bg-amber-400/20 text-amber-300'
+                  }`}
+                >
+                  {powerUps.bomb > 0 ? powerUps.bomb : '🎬+1'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRotateButtonClick}
+                className={`glass-pill flex h-9 items-center justify-between gap-1 rounded-2xl px-2.5 text-[11px] font-bold transition ${
+                  rotateModeActive
+                    ? 'border-violet-400/70 bg-violet-500/20 text-white ring-2 ring-violet-400/50'
+                    : 'hover:bg-white/[0.08]'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-violet-400/30 to-fuchsia-500/25 text-violet-300">
+                    <RotateCw className="h-3 w-3" />
+                  </span>
+                  <span className="truncate text-[10px] text-slate-100">{t.rotate}</span>
+                </span>
+                <span
+                  className={`tabular-nums shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                    powerUps.rotate > 0
+                      ? 'bg-white/10 text-violet-200'
+                      : 'bg-amber-400/20 text-amber-300'
+                  }`}
+                >
+                  {powerUps.rotate > 0 ? powerUps.rotate : '🎬+1'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRefreshTray}
+                className="glass-pill flex h-9 items-center justify-between gap-1 rounded-2xl px-2.5 text-[11px] font-bold transition hover:bg-white/[0.08]"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-cyan-400/30 to-emerald-500/25 text-cyan-300">
+                    <RefreshCw className="h-3 w-3" />
+                  </span>
+                  <span className="truncate text-[10px] text-slate-100">{t.refresh}</span>
+                </span>
+                <span
+                  className={`tabular-nums shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                    powerUps.refresh > 0
+                      ? 'bg-white/10 text-cyan-200'
+                      : 'bg-amber-400/20 text-amber-300'
+                  }`}
+                >
+                  {powerUps.refresh > 0 ? powerUps.refresh : '🎬+1'}
+                </span>
+              </button>
             </div>
-          </footer>
-        )}
+          </main>
+
+          {/* Clean Adaptive Bottom Google AdMob Banner Slot (shares exact uniform vertical spacing) */}
+          {bannerStatus.enabled && (
+            <footer className="w-full shrink-0">
+              <div className="glass-pill flex min-h-[52px] w-full items-center justify-between gap-2.5 rounded-2xl border-cyan-300/20 bg-slate-950/60 px-3.5 py-2 sm:min-h-[54px]">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="shrink-0 rounded-md bg-amber-400/20 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-amber-300">
+                    {t.adBadge}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[11px] font-semibold text-slate-200">
+                      {t.adBannerTitle}
+                    </div>
+                    <div className="truncate text-[10px] text-slate-400">
+                      {t.adBannerSub}
+                    </div>
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                  AdMob
+                </span>
+              </div>
+            </footer>
+          )}
+        </div>
       </div>
 
-      {/* Unified Player Profile Modal Page (Photo Frame, Username/Password, 9 Languages, Stats, Leaderboard & Settings) */}
+      {/* Unified Player Profile Modal Page (Photo Frame, Username/Password, 12 Languages, Stats, Leaderboard & Settings) */}
       <NativeDialog
         open={profileSheetOpen}
         onClose={() => setProfileSheetOpen(false)}
@@ -1894,7 +1897,7 @@ export function App(): React.ReactElement {
                     type="button"
                     onClick={() => handleChangeLanguage(opt.code)}
                     aria-pressed={active}
-                    className={`flex items-center justify-center gap-1.5 rounded-full px-2.5 py-2 text-[11px] font-bold transition ${
+                    className={`flex items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[11px] font-bold transition ${
                       active
                         ? 'bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-md'
                         : 'bg-slate-950/55 text-slate-200 ring-1 ring-white/[0.08] hover:bg-white/[0.1]'
@@ -2208,6 +2211,7 @@ export function App(): React.ReactElement {
         mode={adModalState.mode}
         rewardType={adModalState.rewardType}
         personalized={bannerStatus.personalized}
+        lang={language}
         onCancel={() => {
           const isInterstitial = adModalState.mode === 'interstitial';
           const pendingAfter = isInterstitial ? adModalState.onAfterAd : undefined;

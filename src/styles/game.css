@@ -58,16 +58,18 @@ body {
 
 @media (min-width: 500px) {
   .mobile-phone-frame {
-    width: min(100dvw, 53dvh, 412px);
-    max-width: min(100dvw, 53dvh, 412px);
-    height: min(96dvh, 840px);
-    max-height: min(96dvh, 840px);
-    border-radius: 2.25rem;
-    border: 1px solid rgba(191, 219, 254, 0.18);
+    width: min(100dvw, 54dvh, 412px);
+    max-width: min(100dvw, 54dvh, 412px);
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border-top: 0;
+    border-bottom: 0;
+    border-left: 1px solid rgba(191, 219, 254, 0.16);
+    border-right: 1px solid rgba(191, 219, 254, 0.16);
     box-shadow:
-      0 28px 90px rgba(0, 0, 0, 0.82),
-      0 0 0 1px rgba(255, 255, 255, 0.05) inset,
-      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      0 24px 80px rgba(0, 0, 0, 0.78),
+      0 0 0 1px rgba(255, 255, 255, 0.04) inset;
   }
 }
 

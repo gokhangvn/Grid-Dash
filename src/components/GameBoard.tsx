@@ -9,6 +9,7 @@ import {
   findPotentialClears,
 } from '../engine/shapes';
 import { playPickupSound } from '../engine/audioAndParticles.js';
+import { getUiTranslations, type AppLanguage } from '../i18n/translations';
 
 export interface BoardBurstParticle {
   id: string;
@@ -59,6 +60,7 @@ interface GameBoardProps {
   onCancelRotate: () => void;
   selectedPieceUid: string | null;
   onSelectPiece: (pieceUid: string | null) => void;
+  lang?: AppLanguage;
 }
 
 interface DragState {
@@ -96,7 +98,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onCancelRotate,
   selectedPieceUid,
   onSelectPiece,
+  lang = 'tr',
 }) => {
+  const t = useMemo(() => getUiTranslations(lang), [lang]);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<DragState | null>(null);
   const [boardCellSize, setBoardCellSize] = useState<number>(52);
@@ -397,53 +401,52 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     combo >= 4 ? 'board-aura-fire' : combo >= 2 ? 'board-aura-hot' : 'board-aura-calm';
 
   return (
-    <div className="flex w-full flex-col items-center gap-2 sm:gap-2.5">
-      {/* Contextual mode hint pills (Bomb or Rotate) */}
-      {bombModeActive && (
-        <div className="glass-pill flex w-full items-center justify-between gap-2 rounded-xl border-orange-400/40 bg-orange-500/15 px-3 py-1 text-[11px] text-orange-100 shadow-lg">
-          <div className="flex items-center gap-1.5">
-            <Bomb className="h-3.5 w-3.5 shrink-0 text-orange-400" />
-            <span>
-              <strong className="font-semibold text-white">Bomba Hazır:</strong> 3x3 alana dokun.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onCancelBomb}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white transition hover:bg-white/20"
-          >
-            <X className="h-3 w-3" />
-            İptal
-          </button>
-        </div>
-      )}
-
-      {rotateModeActive && !bombModeActive && (
-        <div className="glass-pill flex w-full items-center justify-between gap-2 rounded-xl border-violet-400/40 bg-violet-500/15 px-3 py-1 text-[11px] text-violet-100 shadow-lg">
-          <div className="flex items-center gap-1.5">
-            <RotateCw className="h-3.5 w-3.5 shrink-0 text-violet-300" />
-            <span>
-              <strong className="font-semibold text-white">Döndürme Hazır:</strong> Parçaya dokun.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onCancelRotate}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white transition hover:bg-white/20"
-          >
-            <X className="h-3 w-3" />
-            İptal
-          </button>
-        </div>
-      )}
-
+    <div className="contents">
       {/* Sculpted Cosmic-Indigo 8x8 Board Centerpiece */}
       <div
         key={boardShakeKey}
-        className={`board-bezel ${auraClass} relative w-full rounded-[1.35rem] p-2 ${
+        className={`board-bezel ${auraClass} relative w-full rounded-2xl p-2 ${
           boardShakeKey > 0 ? 'animate-board-shake' : ''
         }`}
       >
+        {/* Contextual mode hint pills (Bomb or Rotate Overlay) */}
+        {bombModeActive && (
+          <div className="glass-pill absolute inset-x-3 top-2.5 z-20 flex items-center justify-between gap-2 rounded-xl border-orange-400/50 bg-slate-950/90 px-3 py-1 text-[11px] text-orange-100 shadow-lg">
+            <div className="flex items-center gap-1.5">
+              <Bomb className="h-3.5 w-3.5 shrink-0 text-orange-400" />
+              <span>
+                <strong className="font-semibold text-white">{t.bombReadyTitle}</strong> {t.bombReadyDesc}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onCancelBomb}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white transition hover:bg-white/20"
+            >
+              <X className="h-3 w-3" />
+              {t.cancelBtn}
+            </button>
+          </div>
+        )}
+
+        {rotateModeActive && !bombModeActive && (
+          <div className="glass-pill absolute inset-x-3 top-2.5 z-20 flex items-center justify-between gap-2 rounded-xl border-violet-400/50 bg-slate-950/90 px-3 py-1 text-[11px] text-violet-100 shadow-lg">
+            <div className="flex items-center gap-1.5">
+              <RotateCw className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+              <span>
+                <strong className="font-semibold text-white">{t.rotateReadyTitle}</strong> {t.rotateReadyDesc}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onCancelRotate}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white transition hover:bg-white/20"
+            >
+              <X className="h-3 w-3" />
+              {t.cancelBtn}
+            </button>
+          </div>
+        )}
         <div
           ref={gridContainerRef}
           onMouseLeave={() => {
@@ -508,7 +511,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 <button
                   key={key}
                   type="button"
-                  aria-label={`Satır ${r + 1} Sütun ${c + 1}${cellColor ? ` (${COLOR_PALETTE[cellColor].name})` : ' (Boş)'}`}
+                  aria-label={`${t.rowLabel} ${r + 1} ${t.colLabel} ${c + 1}${cellColor ? ` (${COLOR_PALETTE[cellColor].name})` : ` (${t.emptyCellLabel})`}`}
                   onPointerEnter={() => handleCellPointerEnter(r, c)}
                   onClick={() => handleCellClick(r, c)}
                   className={`${cellClasses} ${interactiveCursor}`}
@@ -600,16 +603,16 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       </div>
 
       {/* Unified Glassmorphic 3-Piece Arcade Dock */}
-      <div className="glass-arcade w-full rounded-2xl p-1.5">
+      <div className="glass-arcade relative w-full rounded-2xl p-1.5">
         {selectedPiece && (
-          <div className="mb-1 flex items-center justify-between gap-2 px-1">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-medium text-cyan-100 ring-1 ring-cyan-400/30">
+          <div className="absolute -top-3 inset-x-2 z-20 flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-medium text-cyan-100 ring-1 ring-cyan-400/45 shadow">
               <span
                 className="h-2 w-2 rounded-full"
                 style={{ backgroundColor: COLOR_PALETTE[selectedPiece.shape.color].hex }}
               />
               <span>
-                <strong className="text-white">{selectedPiece.shape.name}</strong> seçili — Tahtaya dokun
+                <strong className="text-white">{selectedPiece.shape.name}</strong> {t.pieceSelectedHint}
               </span>
             </div>
 
@@ -619,9 +622,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 onSelectPiece(null);
                 setHoverAnchor(null);
               }}
-              className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200 transition hover:bg-white/20"
+              className="shrink-0 rounded-full bg-slate-950/90 px-2 py-0.5 text-[10px] font-bold text-cyan-200 ring-1 ring-white/15 transition hover:bg-slate-900"
             >
-              İptal
+              {t.cancelBtn}
             </button>
           </div>
         )}
@@ -643,7 +646,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 type="button"
                 disabled={piece.used || gameOver}
                 onPointerDown={(e) => handleTrayPointerDown(e, piece)}
-                aria-label={`${piece.shape.name}${piece.used ? ' (Kullanıldı)' : !placeable ? ' (Tahtaya sığmıyor)' : ''}`}
+                aria-label={`${piece.shape.name}${piece.used ? ` (${t.usedLabel})` : !placeable ? ` (${t.noFitLabel})` : ''}`}
                 className={`tray-piece-draggable relative flex h-[76px] flex-col items-center justify-center rounded-xl p-1 transition-all duration-150 ${
                   piece.used
                     ? 'cursor-default opacity-15'
@@ -680,13 +683,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     </div>
                     {!placeable && (
                       <span className="mt-1 rounded-full bg-rose-500/25 px-1.5 py-0.5 text-[9px] font-bold text-rose-200">
-                        Sığmıyor
+                        {t.noFitLabel}
                       </span>
                     )}
                     {rotateModeActive && (
                       <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-violet-500/30 px-1.5 py-0.5 text-[9px] font-bold text-violet-100">
                         <RotateCw className="h-2.5 w-2.5" />
-                        Döndür
+                        {t.rotate}
                       </span>
                     )}
                   </>

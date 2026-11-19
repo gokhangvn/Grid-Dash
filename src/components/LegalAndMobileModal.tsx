@@ -786,25 +786,29 @@ interface AdMobSimulationDialogProps {
   mode: 'rewarded' | 'interstitial';
   rewardType?: AdMobRewardType;
   personalized: boolean;
+  lang?: AppLanguage;
   onCancel: () => void;
   onComplete: () => void;
 }
-
-const REWARD_LABELS: Record<AdMobRewardType, string> = {
-  bomb: '+1 Bomba (3x3 Patlayıcı)',
-  rotate: '+1 Döndür (90° Çevirme)',
-  refresh: '+1 Yenile (Yeni 3 Parça)',
-  continue: 'Devam Et (Merkez 3x3 Temizle & Devam)',
-};
 
 export const AdMobSimulationDialog: React.FC<AdMobSimulationDialogProps> = ({
   open,
   mode,
   rewardType = 'bomb',
   personalized,
+  lang = 'tr',
   onCancel,
   onComplete,
 }) => {
+  const t = getUiTranslations(lang);
+  const rewardLabel =
+    rewardType === 'bomb'
+      ? `+1 ${t.bomb}`
+      : rewardType === 'rotate'
+        ? `+1 ${t.rotate}`
+        : rewardType === 'refresh'
+          ? `+1 ${t.refresh}`
+          : t.continueBtn;
   const totalSeconds = mode === 'rewarded' ? 3 : 2;
   const [secondsLeft, setSecondsLeft] = useState<number>(totalSeconds);
 
@@ -842,30 +846,30 @@ export const AdMobSimulationDialog: React.FC<AdMobSimulationDialogProps> = ({
     <NativeDialog
       open={open}
       onClose={onCancel}
-      ariaLabel="Google AdMob Test Reklam Önizlemesi"
-      className="max-w-md"
+      ariaLabel={t.adTestLabel}
+      className="max-w-md rounded-[32px]"
     >
       <div className="border-b border-slate-800 px-5 py-3.5">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
             <Tv className="h-3.5 w-3.5" />
-            Google AdMob Test Reklamı
+            {t.adTestLabel}
           </span>
           <span className="font-mono-code text-[11px] text-slate-400">
-            {personalized ? 'Kişiselleştirilmiş' : 'NPA (Kişiselleştirilmemiş)'}
+            {personalized ? t.statusPersonalized : t.statusStandard}
           </span>
         </div>
         <h3 className="font-display mt-2 text-base font-bold text-white">
           {mode === 'rewarded'
-            ? `Ödüllü Video: ${REWARD_LABELS[rewardType]}`
-            : 'Oyun Arası Geçiş Reklamı'}
+            ? `${t.rewardedVideoTitle}: ${rewardLabel}`
+            : t.interstitialAdTitle}
         </h3>
       </div>
 
       <div className="space-y-4 p-5">
-        <div className="relative overflow-hidden rounded-2xl border border-slate-700/80 bg-gradient-to-br from-indigo-950 via-slate-900 to-emerald-950 p-5 text-center shadow-inner">
+        <div className="relative overflow-hidden rounded-[24px] border border-slate-700/80 bg-gradient-to-br from-indigo-950 via-slate-900 to-emerald-950 p-5 text-center shadow-inner">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
-            {mode === 'rewarded' ? 'Rewarded Ad Preview' : 'Interstitial Ad Preview'}
+            {mode === 'rewarded' ? t.rewardedVideoTitle : t.interstitialAdTitle}
           </div>
           <div className="font-display mt-2 text-xl font-extrabold text-white">
             Grid Dash × Google AdMob
@@ -873,9 +877,9 @@ export const AdMobSimulationDialog: React.FC<AdMobSimulationDialogProps> = ({
           <p className="mt-1.5 text-xs text-slate-300">
             {completed
               ? mode === 'rewarded'
-                ? 'Ödülünüz hazır! Almak için aşağıdaki butona tıklayın.'
-                : 'Reklam tamamlandı. Oyuna dönebilirsiniz.'
-              : `Lütfen bekleyin... ${secondsLeft} saniye kaldı`}
+                ? t.adRewardReady
+                : t.adDoneMsg
+              : `${t.adWaitPrefix} ${secondsLeft} ${t.adWaitSuffix}`}
           </p>
 
           <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-slate-800">
@@ -894,15 +898,15 @@ export const AdMobSimulationDialog: React.FC<AdMobSimulationDialogProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-700"
+            className="rounded-full border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-700"
           >
-            {mode === 'rewarded' ? 'Vazgeç' : 'Atla'}
+            {mode === 'rewarded' ? t.cancelBtn : t.skipBtn}
           </button>
           <button
             type="button"
             disabled={!completed}
             onClick={handleClaimOrClose}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+            className={`rounded-full px-4 py-2 text-xs font-bold transition ${
               completed
                 ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 shadow-lg hover:brightness-110'
                 : 'cursor-not-allowed bg-slate-800 text-slate-500'
@@ -910,9 +914,9 @@ export const AdMobSimulationDialog: React.FC<AdMobSimulationDialogProps> = ({
           >
             {completed
               ? mode === 'rewarded'
-                ? 'Ödülü Al ve Devam Et'
-                : 'Oyuna Dön'
-              : `Bekleniyor (${secondsLeft}s)`}
+                ? t.claimRewardBtn
+                : t.returnToGameBtn
+              : `${t.waitingLabel} (${secondsLeft}s)`}
           </button>
         </div>
       </div>
