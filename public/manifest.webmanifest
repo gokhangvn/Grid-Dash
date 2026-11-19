@@ -1,0 +1,41 @@
+{
+  "name": "Grid Dash — Blok Bulmaca",
+  "short_name": "Grid Dash",
+  "description": "Çevrimdışı 8x8 stratejik blok bulmaca oyunu; kombo zincirleri, Macera Modu ve KVKK uyumlu yerel SQLite kayıtları.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#060914",
+  "theme_color": "#020617",
+  "lang": "tr",
+  "categories": ["games", "puzzle"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logos/logo-1.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/logos/logo-2.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/logos/logo-3.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/logos/logo-4.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

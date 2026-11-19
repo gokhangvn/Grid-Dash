@@ -7,6 +7,10 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "test": "node tests/verifyGame.mjs",
+    "test:unit": "node tests/verifyGame.mjs --unit-only",
+    "release:check": "node scripts/release-check.mjs",
+    "apply:logo": "node scripts/apply-logo.mjs",
     "configure:release": "node scripts/configure-release.mjs",
     "generate:store-assets": "node scripts/generate-store-assets.mjs"
   },

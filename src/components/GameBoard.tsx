@@ -397,7 +397,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     combo >= 4 ? 'board-aura-fire' : combo >= 2 ? 'board-aura-hot' : 'board-aura-calm';
 
   return (
-    <div className="flex w-full flex-col items-center gap-1.5">
+    <div className="flex w-full flex-col items-center gap-2 sm:gap-2.5">
       {/* Contextual mode hint pills (Bomb or Rotate) */}
       {bombModeActive && (
         <div className="glass-pill flex w-full items-center justify-between gap-2 rounded-xl border-orange-400/40 bg-orange-500/15 px-3 py-1 text-[11px] text-orange-100 shadow-lg">

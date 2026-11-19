@@ -3,6 +3,7 @@ import {
   Alert,
   Animated,
   Dimensions,
+  Image,
   Modal,
   PanResponder,
   Pressable,
@@ -10,6 +11,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   Vibration,
   View,
 } from 'react-native';
@@ -35,22 +37,48 @@ import {
   type TrayPiece,
 } from './src/engine/gameLogic';
 import {
+  createBurstParticles,
+  playBombSound,
+  playClearSound,
+  playGameOverSound,
+  playPickupSound,
+  playPlaceSound,
+  type BurstParticle,
+} from './src/engine/audioAndParticles';
+import {
+  clearActiveSession,
+  getActiveSession,
   getAdventureState,
+  getAggregateStats,
   getConsent,
   getHapticsEnabled,
   getHighScore,
   getLeaderboard,
+  getPlayerAccount,
+  getSoundEnabled,
+  getTelemetryCount,
   initDatabase,
+  logTelemetry,
+  saveActiveSession,
   saveAdventureProgress,
   saveConsent,
+  savePlayerAccount,
   saveScore,
+  setAppLanguage,
   setHapticsEnabled,
+  setSoundEnabled,
   wipeAllUserData,
   type GameMode,
   type MobileAdventureState,
+  type MobileAggregateStats,
   type MobileConsentPreferences,
   type MobileLeaderboardRow,
 } from './src/db/nativeSqlite';
+import {
+  MOBILE_LANGUAGE_OPTIONS,
+  getMobileUiTranslations,
+  type MobileLanguage,
+} from './src/i18n/translations';
 import {
   ACIK_RIZA_OPTIONS,
   GIZLILIK_POLITIKASI_BILINGUAL,
@@ -60,15 +88,17 @@ import {
 } from './src/legal/consentTexts';
 import {
   AdMobBannerSlot,
-  getMonetizationStatus,
   initializeAdMobSdk,
+  openUmpPrivacyOptions,
   recordRoundFinished,
   registerFallbackTestAdHandler,
+  resetUmpConsent,
   showBetweenRoundsInterstitial,
   showRewardedAd,
-  SUBSCRIPTIONS_ENABLED,
   type FallbackTestAdRequest,
 } from './src/services/adMobService';
+
+const MOBILE_AVATAR_PRESETS = ['👑', '🚀', '⚡', '🔥', '💎', '🎮'] as const;
 
 const { width: WINDOW_WIDTH, height: WINDOW_HEIGHT } = Dimensions.get('window');
 const BOARD_PADDING = 6;
@@ -202,11 +232,38 @@ export default function App() {
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
   const [linesCleared, setLinesCleared] = useState(0);
+  const [movesCount, setMovesCount] = useState(0);
   const [revivedThisRound, setRevivedThisRound] = useState(false);
 
   const [gameOver, setGameOver] = useState(false);
   const [adventureWon, setAdventureWon] = useState(false);
   const [hapticsOn, setHapticsOn] = useState(true);
+  const [soundOn, setSoundOn] = useState(true);
+
+  const [playerName, setPlayerNameState] = useState('Blok Ustası');
+  const [playerUsername, setPlayerUsername] = useState('');
+  const [playerPassword, setPlayerPassword] = useState('');
+  const [avatarUri, setAvatarUri] = useState<string | null>(null);
+  const [avatarPreset, setAvatarPreset] = useState('👑');
+  const [language, setLanguage] = useState<MobileLanguage>('tr');
+  const [accountEditorOpen, setAccountEditorOpen] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [nameDraft, setNameDraft] = useState('Blok Ustası');
+  const [usernameDraft, setUsernameDraft] = useState('');
+  const [passwordDraft, setPasswordDraft] = useState('');
+  const [avatarUriDraft, setAvatarUriDraft] = useState('');
+  const t = useMemo(() => getMobileUiTranslations(language), [language]);
+  const [careerStats, setCareerStats] = useState<MobileAggregateStats>({
+    totalGames: 0,
+    bestScore: 0,
+    bestClassicScore: 0,
+    bestAdventureScore: 0,
+    totalLinesCleared: 0,
+    highestCombo: 0,
+    highestLevel: 1,
+  });
+  const [telemetryCount, setTelemetryCount] = useState(0);
+  const [particles, setParticles] = useState<BurstParticle[]>([]);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'general' | 'leaderboard' | 'kvkk' | 'privacy'>('general');
@@ -215,6 +272,7 @@ export default function App() {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
   const toastAnim = useRef(new Animated.Value(0)).current;
+  const particleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Fallback Test Ad modal state (Expo Go)
   const [fallbackAdReq, setFallbackAdReq] = useState<FallbackTestAdRequest | null>(null);
@@ -228,6 +286,7 @@ export default function App() {
   const trayRef = useRef(tray);
   const comboRef = useRef(combo);
   const hapticsRef = useRef(hapticsOn);
+  const soundRef = useRef(soundOn);
   const bombModeRef = useRef(bombMode);
   const gameOverRef = useRef(gameOver);
   const selectedUidRef = useRef(selectedPieceUid);
@@ -236,6 +295,7 @@ export default function App() {
   trayRef.current = tray;
   comboRef.current = combo;
   hapticsRef.current = hapticsOn;
+  soundRef.current = soundOn;
   bombModeRef.current = bombMode;
   gameOverRef.current = gameOver;
   selectedUidRef.current = selectedPieceUid;
@@ -283,31 +343,139 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [fallbackAdReq, fallbackCountdown]);
 
-  // Initialize SQLite & load saved consent, high score, adventure progress
+  useEffect(() => {
+    return () => {
+      if (particleTimerRef.current) {
+        clearTimeout(particleTimerRef.current);
+      }
+    };
+  }, []);
+
+  const spawnClearParticles = useCallback(
+    (cells: Array<{ row: number; col: number; color: BlockColor }>) => {
+      if (cells.length === 0) return;
+      const generated: BurstParticle[] = [];
+      for (const cell of cells) {
+        generated.push(...createBurstParticles(cell.row, cell.col, COLOR_PALETTE[cell.color].hex));
+        if (generated.length >= 45) break;
+      }
+      setParticles(generated);
+      if (particleTimerRef.current) {
+        clearTimeout(particleTimerRef.current);
+      }
+      particleTimerRef.current = setTimeout(() => {
+        setParticles([]);
+      }, 450);
+    },
+    []
+  );
+
+  const refreshProfileAndTelemetry = useCallback(() => {
+    setLeaderboardRows(getLeaderboard(10));
+    setCareerStats(getAggregateStats());
+    setTelemetryCount(getTelemetryCount());
+  }, []);
+
+  // Initialize SQLite & load saved consent, high score, adventure progress & active session
   useEffect(() => {
     initDatabase();
     const savedConsent = getConsent();
-    const savedHigh = getHighScore('classic');
     const savedAdventure = getAdventureState();
     const savedHaptics = getHapticsEnabled();
+    const savedSound = getSoundEnabled();
+    const savedAccount = getPlayerAccount();
+    const savedSession = getActiveSession();
 
     setConsent(savedConsent);
-    setHighScore(savedHigh);
     setAdventureState(savedAdventure);
-    setAdventureMeta(createAdventureGrid(savedAdventure.currentLevel));
     setHapticsOn(savedHaptics);
+    setSoundOn(savedSound);
+    setPlayerNameState(savedAccount.playerName);
+    setNameDraft(savedAccount.playerName);
+    setPlayerUsername(savedAccount.username);
+    setUsernameDraft(savedAccount.username);
+    setPlayerPassword(savedAccount.password);
+    setPasswordDraft(savedAccount.password);
+    setAvatarUri(savedAccount.avatarUri);
+    setAvatarUriDraft(savedAccount.avatarUri || '');
+    setAvatarPreset(savedAccount.avatarPreset);
+    setLanguage(savedAccount.language);
+    setCareerStats(getAggregateStats());
+    setTelemetryCount(getTelemetryCount());
     setLeaderboardRows(getLeaderboard(10));
+
+    if (savedSession) {
+      setMode(savedSession.mode);
+      setGrid(savedSession.grid);
+      setTray(savedSession.tray);
+      setScore(savedSession.score);
+      setCombo(savedSession.combo);
+      setMaxCombo(savedSession.maxCombo);
+      setLinesCleared(savedSession.linesCleared);
+      setMovesCount(savedSession.movesCount);
+      setPowerUps(savedSession.powerUps);
+      setRevivedThisRound(savedSession.revivedThisRound);
+      if (savedSession.mode === 'adventure') {
+        setAdventureMeta(createAdventureGrid(savedSession.level));
+        setHighScore(getHighScore('adventure'));
+      } else {
+        setAdventureMeta(createAdventureGrid(savedAdventure.currentLevel));
+        setHighScore(getHighScore('classic'));
+      }
+    } else {
+      setAdventureMeta(createAdventureGrid(savedAdventure.currentLevel));
+      setHighScore(getHighScore('classic'));
+    }
 
     if (!savedConsent?.kvkkAccepted) {
       setShowOnboarding(true);
     } else {
-      initializeAdMobSdk();
+      void initializeAdMobSdk();
     }
     setDbReady(true);
   }, []);
 
+  // Persist active mid-game session to SQLite so restarts/closes resume cleanly
+  useEffect(() => {
+    if (!dbReady) return;
+    if (!gameOver && !adventureWon && movesCount > 0) {
+      saveActiveSession({
+        mode,
+        level: mode === 'adventure' ? adventureState.currentLevel : 1,
+        grid,
+        tray,
+        score,
+        combo,
+        maxCombo,
+        linesCleared,
+        movesCount,
+        powerUps,
+        revivedThisRound,
+        updatedAt: new Date().toISOString(),
+      });
+    } else if (gameOver || adventureWon) {
+      clearActiveSession();
+    }
+  }, [
+    adventureState.currentLevel,
+    adventureWon,
+    combo,
+    dbReady,
+    gameOver,
+    grid,
+    linesCleared,
+    maxCombo,
+    mode,
+    movesCount,
+    powerUps,
+    revivedThisRound,
+    score,
+    tray,
+  ]);
+
   const startNewGame = useCallback(
     (targetMode: GameMode, levelOverride?: number) => {
+      clearActiveSession();
       const nextLevel = levelOverride ?? adventureState.currentLevel;
       if (targetMode === 'adventure') {
         const adv = createAdventureGrid(nextLevel);
@@ -326,11 +494,13 @@ export default function App() {
       setCombo(0);
       setMaxCombo(0);
       setLinesCleared(0);
+      setMovesCount(0);
       setRevivedThisRound(false);
       setGameOver(false);
       setAdventureWon(false);
       setBombMode(false);
       setSelectedPieceUid(null);
+      setParticles([]);
       setPowerUps({ bomb: 2, rotate: 3, refresh: 2 });
     },
     [adventureState.currentLevel]
@@ -350,10 +520,17 @@ export default function App() {
         nextScore >= adventureMeta.targetScore &&
         nextLinesCleared >= adventureMeta.targetLines
       ) {
+        clearActiveSession();
         saveScore('adventure', nextScore, nextMaxCombo, nextLinesCleared, adventureState.currentLevel);
         const updatedAdv = saveAdventureProgress(adventureState.currentLevel + 1, 1);
+        logTelemetry('adventure_level_won', {
+          level: adventureState.currentLevel,
+          score: nextScore,
+          linesCleared: nextLinesCleared,
+          maxCombo: nextMaxCombo,
+        });
         setAdventureState(updatedAdv);
-        setLeaderboardRows(getLeaderboard(10));
+        refreshProfileAndTelemetry();
         setAdventureWon(true);
         pulseVibrate([0, 30, 50, 45]);
         return;
@@ -362,6 +539,7 @@ export default function App() {
       const remaining = nextTray.filter((p) => !p.used);
       const anyFits = remaining.some((p) => canPlaceAnywhere(nextGrid, p.shape.matrix));
       if (!anyFits && remaining.length > 0) {
+        clearActiveSession();
         saveScore(
           mode,
           nextScore,
@@ -369,12 +547,20 @@ export default function App() {
           nextLinesCleared,
           mode === 'adventure' ? adventureState.currentLevel : 1
         );
-        setLeaderboardRows(getLeaderboard(10));
+        logTelemetry('game_over', {
+          mode,
+          score: nextScore,
+          maxCombo: nextMaxCombo,
+          linesCleared: nextLinesCleared,
+          occupancyPct: calculateOccupancyPct(nextGrid),
+        });
+        playGameOverSound(!soundRef.current);
+        refreshProfileAndTelemetry();
         setGameOver(true);
         pulseVibrate([0, 50, 40, 60]);
       }
     },
-    [adventureMeta, adventureState.currentLevel, mode, pulseVibrate]
+    [adventureMeta, adventureState.currentLevel, mode, pulseVibrate, refreshProfileAndTelemetry]
   );
 
   const handlePlacePiece = useCallback(
@@ -397,6 +583,8 @@ export default function App() {
         comboRef.current
       );
 
+      playPlaceSound(!soundRef.current);
+
       const nextScore = score + evalResult.pointsEarned;
       const nextMaxCombo = Math.max(maxCombo, evalResult.nextCombo);
       const nextLines = linesCleared + evalResult.linesCleared;
@@ -414,12 +602,15 @@ export default function App() {
       setCombo(evalResult.nextCombo);
       setMaxCombo(nextMaxCombo);
       setLinesCleared(nextLines);
+      setMovesCount((m) => m + 1);
       setSelectedPieceUid(null);
       if (nextScore > highScore) {
         setHighScore(nextScore);
       }
 
       if (evalResult.linesCleared > 0) {
+        playClearSound(evalResult.linesCleared, evalResult.nextCombo, !soundRef.current);
+        spawnClearParticles(evalResult.clearedCellDetails);
         pulseVibrate(evalResult.linesCleared >= 2 ? [0, 18, 28, 36] : 24);
         const label = evalResult.allCleared
           ? `TAM TEMİZLİK! +${evalResult.pointsEarned}`
@@ -431,6 +622,18 @@ export default function App() {
         pulseVibrate(10);
       }
 
+      if (
+        logTelemetry('piece_placed', {
+          mode,
+          shapeId: piece.shape.id,
+          pointsEarned: evalResult.pointsEarned,
+          linesCleared: evalResult.linesCleared,
+          combo: evalResult.nextCombo,
+        })
+      ) {
+        setTelemetryCount(getTelemetryCount());
+      }
+
       checkGameOverOrAdvance(
         evalResult.nextGrid,
         updatedTray,
@@ -440,7 +643,18 @@ export default function App() {
       );
       return true;
     },
-    [adventureWon, checkGameOverOrAdvance, highScore, linesCleared, maxCombo, pulseVibrate, score, triggerToast]
+    [
+      adventureWon,
+      checkGameOverOrAdvance,
+      highScore,
+      linesCleared,
+      maxCombo,
+      mode,
+      pulseVibrate,
+      score,
+      spawnClearParticles,
+      triggerToast,
+    ]
   );
 
   const handlePlaceRef = useRef(handlePlacePiece);
@@ -493,6 +707,7 @@ export default function App() {
             refreshBoardMetrics();
             const p = trayRef.current[slotIdx];
             if (!p || p.used) return;
+            playPickupSound(!soundRef.current);
             const { pageX, pageY } = evt.nativeEvent;
             const hover = computeGridTargetFromFinger(p, pageX, pageY);
             setDragState({
@@ -547,6 +762,29 @@ export default function App() {
     [computeGridTargetFromFinger, pulseVibrate, refreshBoardMetrics]
   );
 
+  const handleRewardedPowerUpRefill = async (specific?: 'bomb' | 'rotate' | 'refresh') => {
+    const res = await showRewardedAd('powerup');
+    if (res.rewarded) {
+      if (specific) {
+        setPowerUps((prev) => ({
+          ...prev,
+          [specific]: prev[specific] + 1,
+        }));
+        const label =
+          specific === 'bomb' ? '+1 Bomba' : specific === 'rotate' ? '+1 Döndür' : '+1 Yenile';
+        triggerToast(`${label} kazanıldı!`);
+      } else {
+        setPowerUps((prev) => ({
+          bomb: prev.bomb + 1,
+          rotate: prev.rotate + 1,
+          refresh: prev.refresh + 1,
+        }));
+        triggerToast('+1 Bomba, +1 Döndür, +1 Yenile kazanıldı!');
+      }
+      pulseVibrate([0, 20, 30, 20]);
+    }
+  };
+
   const handleBoardCellPress = (row: number, col: number) => {
     if (gameOver || adventureWon) return;
 
@@ -555,12 +793,36 @@ export default function App() {
         setBombMode(false);
         return;
       }
-      const { nextGrid, clearedCells } = applyBomb3x3(grid, row, col);
+      const { nextGrid, clearedCells, clearedCoords } = applyBomb3x3(grid, row, col);
+      const bonus = clearedCells * 15;
+      const nextScore = score + bonus;
+
       setGrid(nextGrid);
+      setScore(nextScore);
+      if (nextScore > highScore) {
+        setHighScore(nextScore);
+      }
       setBombMode(false);
       setPowerUps((prev) => ({ ...prev, bomb: Math.max(0, prev.bomb - 1) }));
+      setMovesCount((m) => m + 1);
+
+      playBombSound(!soundOn);
+      spawnClearParticles(clearedCoords);
       pulseVibrate(42);
-      triggerToast(`BOMBA! ${clearedCells} blok temizlendi`);
+      triggerToast(`BOMBA! ${clearedCells} blok patladı (+${bonus})`);
+
+      if (
+        logTelemetry('powerup_bomb', {
+          centerRow: row,
+          centerCol: col,
+          clearedCount: clearedCells,
+          bonus,
+        })
+      ) {
+        setTelemetryCount(getTelemetryCount());
+      }
+
+      checkGameOverOrAdvance(nextGrid, tray, nextScore, maxCombo, linesCleared);
       return;
     }
 
@@ -587,7 +849,11 @@ export default function App() {
   };
 
   const handleUseRotate = () => {
-    if (powerUps.rotate <= 0 || gameOver || adventureWon) return;
+    if (gameOver || adventureWon) return;
+    if (powerUps.rotate <= 0) {
+      void handleRewardedPowerUpRefill('rotate');
+      return;
+    }
     const target =
       tray.find((p) => p.uid === selectedPieceUid && !p.used) ||
       tray.find((p) => !p.used);
@@ -602,33 +868,26 @@ export default function App() {
     setTray(nextTray);
     setSelectedPieceUid(target.uid);
     setPowerUps((prev) => ({ ...prev, rotate: Math.max(0, prev.rotate - 1) }));
+    playPickupSound(!soundOn);
     pulseVibrate(12);
     triggerToast(`${target.shape.name} döndürüldü`);
     checkGameOverOrAdvance(grid, nextTray, score, maxCombo, linesCleared);
   };
 
   const handleUseRefresh = () => {
-    if (powerUps.refresh <= 0 || gameOver || adventureWon) return;
+    if (gameOver || adventureWon) return;
+    if (powerUps.refresh <= 0) {
+      void handleRewardedPowerUpRefill('refresh');
+      return;
+    }
     const freshTray = generateTray(grid);
     setTray(freshTray);
     setSelectedPieceUid(null);
     setPowerUps((prev) => ({ ...prev, refresh: Math.max(0, prev.refresh - 1) }));
+    playPickupSound(!soundOn);
     pulseVibrate(15);
     triggerToast('Taş tepsisi yenilendi!');
     checkGameOverOrAdvance(grid, freshTray, score, maxCombo, linesCleared);
-  };
-
-  const handleRewardedPowerUpRefill = async () => {
-    const res = await showRewardedAd('powerup');
-    if (res.rewarded) {
-      setPowerUps((prev) => ({
-        bomb: prev.bomb + 1,
-        rotate: prev.rotate + 1,
-        refresh: prev.refresh + 1,
-      }));
-      pulseVibrate([0, 20, 30, 20]);
-      triggerToast('+1 Bomba, +1 Döndür, +1 Yenile kazanıldı!');
-    }
   };
 
   const handleRewardedRevive = async () => {
@@ -647,6 +906,7 @@ export default function App() {
       setTray(revivedTray);
       setGameOver(false);
       setRevivedThisRound(true);
+      playBombSound(!soundOn);
       pulseVibrate([0, 25, 35, 30]);
       triggerToast('1x Devam Et aktif! Merkez alan temizlendi');
     }
@@ -668,7 +928,7 @@ export default function App() {
     });
     setConsent(saved);
     setShowOnboarding(false);
-    initializeAdMobSdk();
+    void initializeAdMobSdk();
   };
 
   const handleTogglePersonalization = (val: boolean) => {
@@ -698,10 +958,70 @@ export default function App() {
     setHapticsEnabled(val);
   };
 
+  const handleToggleSound = (val: boolean) => {
+    setSoundOn(val);
+    setSoundEnabled(val);
+  };
+
+  const handleSaveAccountDetails = () => {
+    const trimmedPhoto = avatarUriDraft.trim();
+    const validPhoto =
+      trimmedPhoto &&
+      (trimmedPhoto.startsWith('http://') ||
+        trimmedPhoto.startsWith('https://') ||
+        trimmedPhoto.startsWith('data:image/') ||
+        trimmedPhoto.startsWith('file://'))
+        ? trimmedPhoto
+        : null;
+    const saved = savePlayerAccount({
+      playerName: nameDraft,
+      username: usernameDraft,
+      password: passwordDraft,
+      avatarUri: validPhoto,
+      avatarPreset,
+    });
+    setPlayerNameState(saved.playerName);
+    setNameDraft(saved.playerName);
+    setPlayerUsername(saved.username);
+    setUsernameDraft(saved.username);
+    setPlayerPassword(saved.password);
+    setPasswordDraft(saved.password);
+    setAvatarUri(saved.avatarUri);
+    setAvatarUriDraft(saved.avatarUri || '');
+    setAccountEditorOpen(false);
+    triggerToast(t.accountSavedToast);
+  };
+
+  const handleSelectAvatarPreset = (preset: string) => {
+    const saved = savePlayerAccount({ avatarUri: null, avatarPreset: preset });
+    setAvatarUri(null);
+    setAvatarUriDraft('');
+    setAvatarPreset(saved.avatarPreset);
+  };
+
+  const handleClearMobileAvatar = () => {
+    const saved = savePlayerAccount({ avatarUri: null });
+    setAvatarUri(null);
+    setAvatarUriDraft('');
+    setAvatarPreset(saved.avatarPreset);
+  };
+
+  const handleChangeLanguage = (nextLang: MobileLanguage) => {
+    const saved = setAppLanguage(nextLang);
+    setLanguage(saved);
+  };
+
+  const handleOpenUmpPrivacy = async () => {
+    const res = await openUmpPrivacyOptions();
+    if (!res.opened) {
+      triggerToast('Google UMP gizlilik formu yalnızca native derlemede açılır');
+    }
+  };
+
   const handleWipeAllData = () => {
     Alert.alert(
-      'Tüm Yerel Verileri Sil',
-      'KVKK Madde 11/17 kapsamında yerel SQLite (griddash.db) içindeki tüm skorlar, macera ilerlemesi ve rıza kayıtları kalıcı olarak silinecek. Devam edilsin mi?',
+      'Tüm Verileri Sıfırla',
+      'Kayıtlı skorlar, macera ilerlemesi, profil bilgileri ve tercihler kalıcı olarak silinecek. Devam edilsin mi?',
       [
         { text: 'Vazgeç', style: 'cancel' },
         {
@@ -709,9 +1029,32 @@ export default function App() {
           style: 'destructive',
           onPress: () => {
             wipeAllUserData();
+            resetUmpConsent();
             setConsent(null);
             setHighScore(0);
             setLeaderboardRows([]);
+            setTelemetryCount(0);
+            setPlayerNameState('Blok Ustası');
+            setNameDraft('Blok Ustası');
+            setPlayerUsername('');
+            setUsernameDraft('');
+            setPlayerPassword('');
+            setPasswordDraft('');
+            setAvatarUri(null);
+            setAvatarUriDraft('');
+            setAvatarPreset('👑');
+            setAccountEditorOpen(false);
+            setSoundOn(true);
+            setHapticsOn(true);
+            setCareerStats({
+              totalGames: 0,
+              bestScore: 0,
+              bestClassicScore: 0,
+              bestAdventureScore: 0,
+              totalLinesCleared: 0,
+              highestCombo: 0,
+              highestLevel: 1,
+            });
             setAdventureState({
               currentLevel: 1,
               bestLevelReached: 1,
@@ -770,9 +1113,21 @@ export default function App() {
 
   const occupancyPct = useMemo(() => calculateOccupancyPct(grid), [grid]);
   const nonPersonalizedAdsOnly = !(consent?.explicitConsentPersonalization ?? false);
-  const monetizationStatus = useMemo(
-    () => getMonetizationStatus(),
-    [consent, settingsOpen]
+
+  const profileXp = careerStats.bestScore + careerStats.totalLinesCleared * 35;
+  const profileRank =
+    profileXp >= 5000
+      ? { label: t.rankLegend, nextAt: 10000, prevAt: 5000 }
+      : profileXp >= 2000
+        ? { label: t.rankMaster, nextAt: 5000, prevAt: 2000 }
+        : profileXp >= 500
+          ? { label: t.rankStrategist, nextAt: 2000, prevAt: 500 }
+          : { label: t.rankBeginner, nextAt: 500, prevAt: 0 };
+  const profileProgressPct = Math.min(
+    100,
+    Math.round(
+      ((profileXp - profileRank.prevAt) / Math.max(1, profileRank.nextAt - profileRank.prevAt)) * 100
+    )
   );
 
   if (!dbReady) {
@@ -798,7 +1153,7 @@ export default function App() {
             <Text style={styles.brandTitle}>GRID DASH</Text>
             <Text style={styles.brandSub}>
               {mode === 'classic'
-                ? `Klasik • Doluluk %${occupancyPct}`
+                ? `${t.classic} • ${t.fillLabel} %${occupancyPct}`
                 : `${adventureMeta.title}`}
             </Text>
           </View>
@@ -809,7 +1164,7 @@ export default function App() {
               onPress={() => startNewGame('classic')}
             >
               <Text style={[styles.modePillText, mode === 'classic' && styles.modePillTextActive]}>
-                Klasik
+                {t.classic}
               </Text>
             </Pressable>
             <Pressable
@@ -817,35 +1172,55 @@ export default function App() {
               onPress={() => startNewGame('adventure', adventureState.currentLevel)}
             >
               <Text style={[styles.modePillText, mode === 'adventure' && styles.modePillTextActive]}>
-                Macera
+                {t.adventure}
               </Text>
             </Pressable>
           </View>
 
-          <Pressable
-            style={styles.settingsBtn}
-            onPress={() => {
-              setLeaderboardRows(getLeaderboard(10));
-              setSettingsOpen(true);
-            }}
-            accessibilityLabel="Ayarlar ve Gizlilik"
-          >
-            <Text style={styles.settingsBtnText}>⚙️</Text>
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              style={styles.settingsBtn}
+              onPress={() => handleToggleSound(!soundOn)}
+              accessibilityLabel={t.soundTitle}
+            >
+              <Text style={styles.settingsBtnText}>{soundOn ? '🔊' : '🔇'}</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.settingsBtn}
+              onPress={() => {
+                refreshProfileAndTelemetry();
+                setNameDraft(playerName);
+                setUsernameDraft(playerUsername);
+                setPasswordDraft(playerPassword);
+                setAvatarUriDraft(avatarUri || '');
+                setAccountEditorOpen(false);
+                setShowPassword(false);
+                setSettingsOpen(true);
+              }}
+              accessibilityLabel={t.profileAndSettings}
+            >
+              {avatarUri ? (
+                <Image source={{ uri: avatarUri }} style={styles.headerAvatarImg} />
+              ) : (
+                <Text style={styles.settingsBtnText}>{avatarPreset}</Text>
+              )}
+            </Pressable>
+          </View>
         </View>
 
         {/* SCOREBOARD BAR */}
         <View style={styles.scoreRow}>
           <View style={styles.scoreCard}>
-            <Text style={styles.scoreLabel}>SKOR</Text>
+            <Text style={styles.scoreLabel}>{t.scoreLabel}</Text>
             <Text style={styles.scoreValue}>{score}</Text>
           </View>
           <View style={styles.scoreCard}>
-            <Text style={styles.scoreLabel}>REKOR (SQLite)</Text>
+            <Text style={styles.scoreLabel}>{t.bestLabel}</Text>
             <Text style={[styles.scoreValue, { color: '#34d399' }]}>{highScore}</Text>
           </View>
           <View style={styles.scoreCard}>
-            <Text style={styles.scoreLabel}>KOMBO / HAT</Text>
+            <Text style={styles.scoreLabel}>{t.comboLinesLabel}</Text>
             <Text style={[styles.scoreValue, { color: '#38bdf8' }]}>
               {combo > 0 ? `${combo}x` : '-'} / {linesCleared}
             </Text>
@@ -856,7 +1231,7 @@ export default function App() {
         {mode === 'adventure' && (
           <View style={styles.adventureBanner}>
             <Text style={styles.adventureText}>
-              Hedef: {linesCleared}/{adventureMeta.targetLines} Hat • {score}/{adventureMeta.targetScore} Skor
+              {t.targetLabel}: {linesCleared}/{adventureMeta.targetLines} {t.linesLabel} • {score}/{adventureMeta.targetScore} {t.scoreLabel}
             </Text>
           </View>
         )}
@@ -939,6 +1314,25 @@ export default function App() {
                 })}
               </View>
             ))}
+
+            {particles.length > 0 && (
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                {particles.map((pt) => (
+                  <View
+                    key={pt.id}
+                    style={{
+                      position: 'absolute',
+                      left: BOARD_PADDING + pt.col * CELL_PITCH + CELL_SIZE / 2 + pt.dx,
+                      top: BOARD_PADDING + pt.row * CELL_PITCH + CELL_SIZE / 2 + pt.dy,
+                      width: pt.size,
+                      height: pt.size,
+                      borderRadius: pt.size / 2,
+                      backgroundColor: pt.colorHex,
+                    }}
+                  />
+                ))}
+              </View>
+            )}
           </View>
         </View>
 
@@ -948,7 +1342,7 @@ export default function App() {
             style={[styles.powerBtn, bombMode && styles.powerBtnArmed, powerUps.bomb === 0 && styles.powerBtnEmpty]}
             onPress={() => {
               if (powerUps.bomb === 0) {
-                triggerToast('Bomba bitti — Ödüllü reklamla yenileyin');
+                void handleRewardedPowerUpRefill('bomb');
                 return;
               }
               setBombMode((b) => !b);
@@ -957,7 +1351,9 @@ export default function App() {
             }}
           >
             <Text style={styles.powerEmoji}>💣</Text>
-            <Text style={styles.powerLabel}>Bomba ({powerUps.bomb})</Text>
+            <Text style={styles.powerLabel}>
+              {t.bomb} ({powerUps.bomb > 0 ? powerUps.bomb : '🎬+1'})
+            </Text>
           </Pressable>
 
           <Pressable
@@ -965,7 +1361,9 @@ export default function App() {
             onPress={handleUseRotate}
           >
             <Text style={styles.powerEmoji}>🔄</Text>
-            <Text style={styles.powerLabel}>Döndür ({powerUps.rotate})</Text>
+            <Text style={styles.powerLabel}>
+              {t.rotate} ({powerUps.rotate > 0 ? powerUps.rotate : '🎬+1'})
+            </Text>
           </Pressable>
 
           <Pressable
@@ -973,12 +1371,14 @@ export default function App() {
             onPress={handleUseRefresh}
           >
             <Text style={styles.powerEmoji}>♻️</Text>
-            <Text style={styles.powerLabel}>Yenile ({powerUps.refresh})</Text>
+            <Text style={styles.powerLabel}>
+              {t.refresh} ({powerUps.refresh > 0 ? powerUps.refresh : '🎬+1'})
+            </Text>
           </Pressable>
 
-          <Pressable style={styles.rewardPowerBtn} onPress={handleRewardedPowerUpRefill}>
+          <Pressable style={styles.rewardPowerBtn} onPress={() => void handleRewardedPowerUpRefill()}>
             <Text style={styles.rewardPowerEmoji}>🎬</Text>
-            <Text style={styles.rewardPowerLabel}>+1 Güç</Text>
+            <Text style={styles.rewardPowerLabel}>{t.extraPower}</Text>
           </Pressable>
         </View>
 
@@ -1059,33 +1459,33 @@ export default function App() {
         <Modal visible={gameOver} transparent animationType="fade">
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Oyun Bitti!</Text>
-              <Text style={styles.modalSub}>Kalan taşlar için tahtada uygun boşluk kalmadı.</Text>
+              <Text style={styles.modalTitle}>{t.gameOverTitle}</Text>
+              <Text style={styles.modalSub}>{t.gameOverSub}</Text>
 
               <View style={styles.summaryStats}>
                 <View style={styles.summaryBox}>
-                  <Text style={styles.summaryLabel}>Skor</Text>
+                  <Text style={styles.summaryLabel}>{t.scoreLabel}</Text>
                   <Text style={styles.summaryNum}>{score}</Text>
                 </View>
                 <View style={styles.summaryBox}>
-                  <Text style={styles.summaryLabel}>Maks Kombo</Text>
+                  <Text style={styles.summaryLabel}>{t.maxCombo}</Text>
                   <Text style={styles.summaryNum}>{maxCombo}x</Text>
                 </View>
                 <View style={styles.summaryBox}>
-                  <Text style={styles.summaryLabel}>Hat</Text>
+                  <Text style={styles.summaryLabel}>{t.linesLabel}</Text>
                   <Text style={styles.summaryNum}>{linesCleared}</Text>
                 </View>
               </View>
 
               {!revivedThisRound && (
                 <Pressable style={styles.reviveBtn} onPress={handleRewardedRevive}>
-                  <Text style={styles.reviveBtnText}>🎬 Reklam İzle: 1x Devam Et</Text>
-                  <Text style={styles.reviveBtnSub}>Merkez 4x4 alanı temizler & yeni taş verir</Text>
+                  <Text style={styles.reviveBtnText}>{t.watchAdRevive}</Text>
+                  <Text style={styles.reviveBtnSub}>{t.watchAdReviveSub}</Text>
                 </Pressable>
               )}
 
               <Pressable style={styles.primaryBtn} onPress={handlePlayAgainWithInterstitial}>
-                <Text style={styles.primaryBtnText}>Tekrar Oyna</Text>
+                <Text style={styles.primaryBtnText}>{t.playAgain}</Text>
               </Pressable>
             </View>
           </View>
@@ -1095,16 +1495,16 @@ export default function App() {
         <Modal visible={adventureWon} transparent animationType="fade">
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
-              <Text style={[styles.modalTitle, { color: '#34d399' }]}>Bölüm Tamamlandı!</Text>
+              <Text style={[styles.modalTitle, { color: '#34d399' }]}>{t.levelClearedTitle}</Text>
               <Text style={styles.modalSub}>
-                {adventureMeta.title} başarıyla geçildi. İlerleme SQLite üzerine kaydedildi.
+                {adventureMeta.title}
               </Text>
               <Pressable
                 style={styles.primaryBtn}
                 onPress={() => startNewGame('adventure', adventureState.currentLevel)}
               >
                 <Text style={styles.primaryBtnText}>
-                  Bölüm {adventureState.currentLevel} ile Devam Et →
+                  {t.continueLevel} {adventureState.currentLevel} →
                 </Text>
               </Pressable>
             </View>
@@ -1186,9 +1586,9 @@ export default function App() {
         {/* SETTINGS, LEADERBOARD & KVKK MODAL */}
         <Modal visible={settingsOpen} transparent animationType="slide">
           <View style={styles.modalBackdrop}>
-            <View style={[styles.modalCard, { maxHeight: '88%', width: '94%' }]}>
+            <View style={[styles.modalCard, { maxHeight: '88%', width: '94%', borderRadius: 28 }]}>
               <View style={styles.modalHeaderRow}>
-                <Text style={styles.modalTitle}>Ayarlar & Uyumluluk</Text>
+                <Text style={styles.modalTitle}>{t.profileAndSettings}</Text>
                 <Pressable onPress={() => setSettingsOpen(false)} style={styles.closeBtn}>
                   <Text style={styles.closeBtnText}>✕</Text>
                 </Pressable>
@@ -1203,12 +1603,12 @@ export default function App() {
                   >
                     <Text style={[styles.tabPillText, settingsTab === tab && styles.tabPillTextActive]}>
                       {tab === 'general'
-                        ? 'Tercihler'
+                        ? t.tabProfile
                         : tab === 'leaderboard'
-                        ? 'Skorlar'
+                        ? t.tabScores
                         : tab === 'kvkk'
-                        ? 'KVKK'
-                        : 'Gizlilik'}
+                        ? t.tabKvkk
+                        : t.tabPrivacy}
                     </Text>
                   </Pressable>
                 ))}
@@ -1217,10 +1617,200 @@ export default function App() {
               <ScrollView style={{ marginTop: 10 }} showsVerticalScrollIndicator={true}>
                 {settingsTab === 'general' && (
                   <View style={{ gap: 12 }}>
+                    {/* Player Avatar Frame, Account Credentials & Rank Card */}
+                    <View style={styles.profileCard}>
+                      <View style={styles.profileHeaderRow}>
+                        <Pressable
+                          style={styles.avatarFrame}
+                          onPress={() => setAccountEditorOpen((v) => !v)}
+                        >
+                          {avatarUri ? (
+                            <Image source={{ uri: avatarUri }} style={styles.avatarImg} />
+                          ) : (
+                            <Text style={styles.avatarPresetChar}>{avatarPreset}</Text>
+                          )}
+                        </Pressable>
+
+                        <View style={{ flex: 1, marginLeft: 12 }}>
+                          <Text style={styles.profileName} numberOfLines={1}>
+                            {playerName}
+                          </Text>
+                          <Text style={styles.usernameMeta}>
+                            {playerUsername ? `@${playerUsername}` : '@username'}
+                          </Text>
+                          <View style={styles.rankBadgeRow}>
+                            <View style={styles.rankBadge}>
+                              <Text style={styles.rankBadgeText}>{profileRank.label}</Text>
+                            </View>
+                            <Text style={styles.xpLabel}>
+                              {playerPassword ? `🔑 ${t.passProtected}` : t.noPass}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+
+                      <Pressable
+                        style={styles.editAccountBtn}
+                        onPress={() => setAccountEditorOpen((v) => !v)}
+                      >
+                        <Text style={styles.editAccountBtnText}>✎ {t.editAccountBtn}</Text>
+                      </Pressable>
+
+                      {accountEditorOpen && (
+                        <View style={styles.accountDrawer}>
+                          <Text style={styles.drawerFieldLabel}>{t.presetIconsTitle}</Text>
+                          <View style={styles.presetRow}>
+                            {MOBILE_AVATAR_PRESETS.map((preset) => (
+                              <Pressable
+                                key={preset}
+                                onPress={() => handleSelectAvatarPreset(preset)}
+                                style={[
+                                  styles.presetChip,
+                                  !avatarUri && avatarPreset === preset && styles.presetChipActive,
+                                ]}
+                              >
+                                <Text style={styles.presetEmoji}>{preset}</Text>
+                              </Pressable>
+                            ))}
+                          </View>
+
+                          <Text style={styles.drawerFieldLabel}>{t.photoUrlLabel}</Text>
+                          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                            <TextInput
+                              value={avatarUriDraft}
+                              onChangeText={setAvatarUriDraft}
+                              placeholder={t.photoUrlPlaceholder}
+                              placeholderTextColor="#64748b"
+                              style={[styles.nameInput, { flex: 1 }]}
+                              autoCapitalize="none"
+                            />
+                            {avatarUri && (
+                              <Pressable style={styles.clearPhotoBtn} onPress={handleClearMobileAvatar}>
+                                <Text style={styles.clearPhotoBtnText}>{t.clearPhotoBtn}</Text>
+                              </Pressable>
+                            )}
+                          </View>
+
+                          <Text style={styles.drawerFieldLabel}>{t.displayNameLabel}</Text>
+                          <TextInput
+                            value={nameDraft}
+                            onChangeText={setNameDraft}
+                            maxLength={24}
+                            placeholder={t.displayNameLabel}
+                            placeholderTextColor="#64748b"
+                            style={styles.nameInput}
+                          />
+
+                          <Text style={styles.drawerFieldLabel}>{t.usernameLabel}</Text>
+                          <TextInput
+                            value={usernameDraft}
+                            onChangeText={setUsernameDraft}
+                            maxLength={24}
+                            placeholder="@kullanici_adi"
+                            placeholderTextColor="#64748b"
+                            autoCapitalize="none"
+                            style={styles.nameInput}
+                          />
+
+                          <Text style={styles.drawerFieldLabel}>{t.passwordLabel}</Text>
+                          <View style={styles.nameEditRow}>
+                            <TextInput
+                              value={passwordDraft}
+                              onChangeText={setPasswordDraft}
+                              maxLength={32}
+                              secureTextEntry={!showPassword}
+                              placeholder="••••••"
+                              placeholderTextColor="#64748b"
+                              style={styles.nameInput}
+                            />
+                            <Pressable
+                              style={styles.nameEditBtn}
+                              onPress={() => setShowPassword((v) => !v)}
+                            >
+                              <Text style={styles.nameEditBtnText}>
+                                {showPassword ? t.hideBtn : t.showBtn}
+                              </Text>
+                            </Pressable>
+                          </View>
+
+                          <Pressable style={styles.primaryBtn} onPress={handleSaveAccountDetails}>
+                            <Text style={styles.primaryBtnText}>{t.saveAccountBtn}</Text>
+                          </Pressable>
+                        </View>
+                      )}
+
+                      <View style={styles.xpTrack}>
+                        <View style={[styles.xpFill, { width: `${profileProgressPct}%` }]} />
+                      </View>
+                      <Text style={styles.xpLabel}>
+                        {profileXp} / {profileRank.nextAt} XP
+                      </Text>
+
+                      <View style={styles.careerGrid}>
+                        <View style={styles.careerBox}>
+                          <Text style={styles.careerLabel}>{t.gamesStat}</Text>
+                          <Text style={styles.careerValue}>{careerStats.totalGames}</Text>
+                        </View>
+                        <View style={styles.careerBox}>
+                          <Text style={styles.careerLabel}>{t.recordStat}</Text>
+                          <Text style={[styles.careerValue, { color: '#fcd34d' }]}>
+                            {careerStats.bestScore}
+                          </Text>
+                        </View>
+                        <View style={styles.careerBox}>
+                          <Text style={styles.careerLabel}>{t.linesStat}</Text>
+                          <Text style={[styles.careerValue, { color: '#34d399' }]}>
+                            {careerStats.totalLinesCleared}
+                          </Text>
+                        </View>
+                        <View style={styles.careerBox}>
+                          <Text style={styles.careerLabel}>{t.comboStat}</Text>
+                          <Text style={[styles.careerValue, { color: '#38bdf8' }]}>
+                            x{Math.max(1, careerStats.highestCombo)}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* 9-Language Switcher inside Profile */}
+                    <View style={styles.infoPanel}>
+                      <Text style={styles.infoPanelTitle}>🌐 {t.languageTitle}</Text>
+                      <Text style={styles.consentDesc}>{t.languageDesc}</Text>
+                      <View style={styles.langGrid}>
+                        {MOBILE_LANGUAGE_OPTIONS.map((opt) => {
+                          const active = language === opt.code;
+                          return (
+                            <Pressable
+                              key={opt.code}
+                              onPress={() => handleChangeLanguage(opt.code)}
+                              style={[styles.langPill, active && styles.langPillActive]}
+                            >
+                              <Text style={[styles.langPillText, active && styles.langPillTextActive]}>
+                                {opt.flag} {opt.nativeName}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
                     <View style={styles.consentRow}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.consentHeading}>Dokunsal Titreşim (VIBRATE)</Text>
-                        <Text style={styles.consentDesc}>Blok yerleştirme ve hat temizleme titreşimi</Text>
+                        <Text style={styles.consentHeading}>{t.soundTitle}</Text>
+                        <Text style={styles.consentDesc}>{t.soundDesc}</Text>
+                      </View>
+                      <Switch
+                        value={soundOn}
+                        onValueChange={handleToggleSound}
+                        trackColor={{ false: '#334155', true: '#06b6d4' }}
+                        thumbColor="#f8fafc"
+                      />
+                    </View>
+
+                    <View style={styles.consentRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.consentHeading}>{t.hapticsTitle}</Text>
+                        <Text style={styles.consentDesc}>{t.hapticsDesc}</Text>
                       </View>
                       <Switch
                         value={hapticsOn}
@@ -1232,10 +1822,8 @@ export default function App() {
 
                     <View style={styles.consentRow}>
                       <View style={{ flex: 1, paddingRight: 8 }}>
-                        <Text style={styles.consentHeading}>Kişiselleştirilmiş AdMob Reklamları</Text>
-                        <Text style={styles.consentDesc}>
-                          Kapalıysa requestNonPersonalizedAdsOnly=true aktif olur.
-                        </Text>
+                        <Text style={styles.consentHeading}>{t.personalizedAdsTitle}</Text>
+                        <Text style={styles.consentDesc}>{t.personalizedAdsDesc}</Text>
                       </View>
                       <Switch
                         value={Boolean(consent?.explicitConsentPersonalization)}
@@ -1247,8 +1835,8 @@ export default function App() {
 
                     <View style={styles.consentRow}>
                       <View style={{ flex: 1, paddingRight: 8 }}>
-                        <Text style={styles.consentHeading}>Yerel Performans Telemetrisi</Text>
-                        <Text style={styles.consentDesc}>Yalnızca cihaz içinde tutulur.</Text>
+                        <Text style={styles.consentHeading}>{t.localStatsTitle}</Text>
+                        <Text style={styles.consentDesc}>{t.localStatsDesc}</Text>
                       </View>
                       <Switch
                         value={Boolean(consent?.explicitConsentTelemetry)}
@@ -1258,21 +1846,45 @@ export default function App() {
                       />
                     </View>
 
+                    {/* Yasal Metinler, KVKK & Gizlilik (Profile Legal Hub) */}
                     <View style={styles.infoPanel}>
-                      <Text style={styles.infoPanelTitle}>Gelir & SDK Durumu</Text>
+                      <Text style={styles.infoPanelTitle}>{t.legalHubTitle}</Text>
+                      <Pressable
+                        style={styles.umpBtn}
+                        onPress={() => {
+                          setOnboardingPersonalization(
+                            Boolean(consent?.explicitConsentPersonalization)
+                          );
+                          setOnboardingTelemetry(Boolean(consent?.explicitConsentTelemetry));
+                          setSettingsOpen(false);
+                          setShowOnboarding(true);
+                        }}
+                      >
+                        <Text style={styles.umpBtnText}>{t.consentAdsBtn}</Text>
+                      </Pressable>
+                      <Pressable style={styles.umpBtn} onPress={() => setSettingsTab('kvkk')}>
+                        <Text style={styles.umpBtnText}>{t.kvkkBtn}</Text>
+                      </Pressable>
+                      <Pressable style={styles.umpBtn} onPress={() => setSettingsTab('privacy')}>
+                        <Text style={styles.umpBtnText}>{t.privacyBtn}</Text>
+                      </Pressable>
+                      <Pressable style={styles.umpBtn} onPress={() => void handleOpenUmpPrivacy()}>
+                        <Text style={styles.umpBtnText}>{t.regionalPrivacyBtn}</Text>
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.infoPanel}>
+                      <Text style={styles.infoPanelTitle}>{t.statusCardTitle}</Text>
                       <Text style={styles.infoPanelLine}>
-                        • Model: Google AdMob (Abonelikler: {SUBSCRIPTIONS_ENABLED ? 'Açık' : 'Kapalı'})
+                        • {t.gamesStat}: {careerStats.totalGames} · {t.recordStat}: {careerStats.bestScore}
                       </Text>
                       <Text style={styles.infoPanelLine}>
-                        • SDK Modu: {monetizationStatus.nativeSdkLoaded ? 'Native AdMob SDK' : 'Expo Go Test Önizleme'}
-                      </Text>
-                      <Text style={styles.infoPanelLine}>
-                        • NPA Durumu: {monetizationStatus.requestNonPersonalizedAdsOnly ? 'Kişiselleştirilmemiş (NPA)' : 'Kişiselleştirilmiş'}
+                        • {t.localStatsTitle}: {telemetryCount}
                       </Text>
                     </View>
 
                     <Pressable style={styles.dangerBtn} onPress={handleWipeAllData}>
-                      <Text style={styles.dangerBtnText}>🗑 Tüm Yerel Verileri Sil (KVKK Madde 11/17)</Text>
+                      <Text style={styles.dangerBtnText}>{t.resetAllBtn}</Text>
                     </Pressable>
                   </View>
                 )}
@@ -1280,17 +1892,17 @@ export default function App() {
                 {settingsTab === 'leaderboard' && (
                   <View style={{ gap: 8 }}>
                     {leaderboardRows.length === 0 ? (
-                      <Text style={styles.modalSub}>Henüz SQLite üzerinde kaydedilmiş oyun skoru yok.</Text>
+                      <Text style={styles.modalSub}>{t.noScoresText}</Text>
                     ) : (
                       leaderboardRows.map((row, idx) => (
                         <View key={row.id} style={styles.lbRow}>
                           <Text style={styles.lbRank}>#{idx + 1}</Text>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.lbScore}>
-                              {row.score} puan ({row.mode === 'adventure' ? `Macera Sv.${row.level_reached}` : 'Klasik'})
+                              {row.score} ({row.mode === 'adventure' ? `${t.adventure} Sv.${row.level_reached}` : t.classic})
                             </Text>
                             <Text style={styles.lbMeta}>
-                              Maks Kombo: {row.max_combo}x • Hat: {row.lines_cleared}
+                              {t.maxCombo}: {row.max_combo}x • {t.linesLabel}: {row.lines_cleared}
                             </Text>
                           </View>
                         </View>
@@ -1481,12 +2093,18 @@ const styles = StyleSheet.create({
   settingsBtn: {
     width: 38,
     height: 38,
-    borderRadius: 10,
+    borderRadius: 19,
     backgroundColor: '#111827',
     borderWidth: 1,
     borderColor: '#1e293b',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  headerAvatarImg: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
   },
   settingsBtnText: {
     fontSize: 18,
@@ -1550,7 +2168,7 @@ const styles = StyleSheet.create({
   boardSection: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 4,
+    marginVertical: 6,
   },
   boardFrame: {
     backgroundColor: '#0f172a',
@@ -1604,7 +2222,9 @@ const styles = StyleSheet.create({
   },
   powerUpBar: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
+    marginTop: 4,
+    marginBottom: 4,
   },
   powerBtn: {
     flex: 1,
@@ -1652,8 +2272,8 @@ const styles = StyleSheet.create({
   trayContainer: {
     flexDirection: 'row',
     gap: 8,
-    height: 92,
-    marginTop: 4,
+    height: 90,
+    marginTop: 6,
     marginBottom: 8,
   },
   traySlot: {
@@ -1683,7 +2303,7 @@ const styles = StyleSheet.create({
     opacity: 0.92,
   },
   adBannerSpacer: {
-    marginTop: 4,
+    marginTop: 8,
     marginHorizontal: -12,
   },
   modalBackdrop: {
@@ -1696,7 +2316,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '92%',
     backgroundColor: '#0f172a',
-    borderRadius: 20,
+    borderRadius: 28,
     borderWidth: 1,
     borderColor: '#334155',
     padding: 18,
@@ -1740,7 +2360,7 @@ const styles = StyleSheet.create({
   summaryBox: {
     flex: 1,
     backgroundColor: '#1e293b',
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 10,
     alignItems: 'center',
   },
@@ -1759,7 +2379,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(245, 158, 11, 0.2)',
     borderWidth: 1,
     borderColor: '#f59e0b',
-    borderRadius: 12,
+    borderRadius: 999,
     paddingVertical: 11,
     paddingHorizontal: 14,
     alignItems: 'center',
@@ -1777,7 +2397,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     backgroundColor: '#10b981',
-    borderRadius: 12,
+    borderRadius: 999,
     paddingVertical: 12,
     paddingHorizontal: 16,
     alignItems: 'center',
@@ -1790,7 +2410,7 @@ const styles = StyleSheet.create({
   },
   secondaryBtn: {
     backgroundColor: '#1e293b',
-    borderRadius: 12,
+    borderRadius: 999,
     paddingVertical: 11,
     paddingHorizontal: 16,
     alignItems: 'center',
@@ -1804,7 +2424,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#111827',
     borderWidth: 1,
     borderColor: '#1e293b',
-    borderRadius: 12,
+    borderRadius: 20,
     padding: 12,
     marginBottom: 10,
   },
@@ -1822,7 +2442,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#111827',
     borderWidth: 1,
     borderColor: '#1e293b',
-    borderRadius: 12,
+    borderRadius: 20,
     padding: 12,
     marginBottom: 8,
   },
@@ -1877,8 +2497,8 @@ const styles = StyleSheet.create({
   },
   tabPill: {
     flex: 1,
-    paddingVertical: 7,
-    borderRadius: 8,
+    paddingVertical: 8,
+    borderRadius: 999,
     backgroundColor: '#1e293b',
     alignItems: 'center',
   },
@@ -1895,8 +2515,8 @@ const styles = StyleSheet.create({
   },
   infoPanel: {
     backgroundColor: '#111827',
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 22,
+    padding: 14,
     borderWidth: 1,
     borderColor: '#1e293b',
     gap: 4,
@@ -1915,7 +2535,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(244, 63, 94, 0.16)',
     borderWidth: 1,
     borderColor: '#f43f5e',
-    borderRadius: 12,
+    borderRadius: 999,
     paddingVertical: 12,
     alignItems: 'center',
   },
@@ -1928,8 +2548,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#111827',
-    borderRadius: 10,
-    padding: 10,
+    borderRadius: 18,
+    padding: 12,
     borderWidth: 1,
     borderColor: '#1e293b',
     gap: 10,
@@ -1948,5 +2568,239 @@ const styles = StyleSheet.create({
   lbMeta: {
     color: '#94a3b8',
     fontSize: 11,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  profileCard: {
+    backgroundColor: '#111827',
+    borderRadius: 24,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#1e293b',
+    gap: 10,
+  },
+  profileHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  avatarFrame: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#0b1120',
+    borderWidth: 2,
+    borderColor: '#38bdf8',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImg: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+  },
+  avatarPresetChar: {
+    fontSize: 28,
+  },
+  usernameMeta: {
+    color: '#94a3b8',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  editAccountBtn: {
+    backgroundColor: '#1e293b',
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+  },
+  editAccountBtnText: {
+    color: '#67e8f9',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  accountDrawer: {
+    backgroundColor: '#0b1120',
+    borderRadius: 20,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#1e293b',
+    gap: 8,
+  },
+  drawerFieldLabel: {
+    color: '#94a3b8',
+    fontSize: 10,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    marginTop: 2,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  presetChip: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#111827',
+    borderWidth: 1,
+    borderColor: '#334155',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presetChipActive: {
+    borderColor: '#38bdf8',
+    backgroundColor: 'rgba(56, 189, 248, 0.2)',
+  },
+  presetEmoji: {
+    fontSize: 18,
+  },
+  clearPhotoBtn: {
+    backgroundColor: 'rgba(244, 63, 94, 0.2)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  clearPhotoBtnText: {
+    color: '#fda4af',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  langGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  langPill: {
+    borderRadius: 999,
+    backgroundColor: '#0b1120',
+    borderWidth: 1,
+    borderColor: '#334155',
+    paddingVertical: 7,
+    paddingHorizontal: 11,
+  },
+  langPillActive: {
+    backgroundColor: '#06b6d4',
+    borderColor: '#38bdf8',
+  },
+  langPillText: {
+    color: '#cbd5e1',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  langPillTextActive: {
+    color: '#042f2e',
+    fontWeight: '800',
+  },
+  nameEditRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  nameInput: {
+    flex: 1,
+    backgroundColor: '#111827',
+    borderWidth: 1,
+    borderColor: '#38bdf8',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    color: '#f8fafc',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  profileName: {
+    color: '#f8fafc',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  nameEditBtn: {
+    backgroundColor: '#1e293b',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  nameEditBtnText: {
+    color: '#38bdf8',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  rankBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  rankBadge: {
+    backgroundColor: 'rgba(6, 182, 212, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(6, 182, 212, 0.4)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  rankBadgeText: {
+    color: '#67e8f9',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  xpLabel: {
+    color: '#94a3b8',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  xpTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: '#1e293b',
+    overflow: 'hidden',
+  },
+  xpFill: {
+    height: '100%',
+    backgroundColor: '#10b981',
+    borderRadius: 999,
+  },
+  careerGrid: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  careerBox: {
+    flex: 1,
+    backgroundColor: '#0b1120',
+    borderRadius: 16,
+    paddingVertical: 8,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#1e293b',
+  },
+  careerLabel: {
+    color: '#64748b',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  careerValue: {
+    color: '#f8fafc',
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  umpBtn: {
+    marginTop: 6,
+    backgroundColor: '#1e293b',
+    borderRadius: 999,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+  },
+  umpBtnText: {
+    color: '#38bdf8',
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

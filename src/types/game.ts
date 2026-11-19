@@ -63,6 +63,7 @@ export interface GameTelemetryEvent {
   level: number;
   levelTarget: number;
   clearEfficiency: number;
+  lang?: string;
 }
 
 export interface ColorPaletteEntry {
@@ -152,4 +153,29 @@ export interface SubscriptionFutureHook {
   isSubscribed: () => boolean;
   getTier: () => 'free';
   supportsAdRemoval: () => boolean;
+}
+
+export interface AdventureState {
+  currentLevel: number;
+  bestLevelReached: number;
+  totalStars: number;
+  cumulativeScore: number;
+  updatedAt: string;
+}
+
+export interface ActiveGameSession {
+  mode: GameMode;
+  level: number;
+  grid: GridMatrix;
+  tray: TrayPiece[];
+  score: number;
+  adventureTotalScore: number;
+  combo: number;
+  maxCombo: number;
+  linesCleared: number;
+  totalLinesRun: number;
+  movesCount: number;
+  powerUps: PowerUpCounts;
+  reviveUsedThisRun: boolean;
+  updatedAt: string;
 }

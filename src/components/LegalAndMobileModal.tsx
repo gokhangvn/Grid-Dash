@@ -7,7 +7,6 @@ import {
   Lock,
   Play,
   ShieldCheck,
-  Smartphone,
   Terminal,
   Trash2,
   Tv,
@@ -20,7 +19,8 @@ import {
   LEGAL_VERSION,
 } from '../legal/legalContent';
 import { gridSqliteDb, type CustomQueryResult } from '../db/sqliteDb';
-import { adMobService, ADMOB_TEST_IDS, MONETIZATION_CONFIG } from '../services/adMobService';
+import { adMobService, ADMOB_TEST_IDS } from '../services/adMobService';
+import { getUiTranslations, type AppLanguage } from '../i18n/translations';
 import type {
   AdMobRewardType,
   AggregateStats,
@@ -29,7 +29,7 @@ import type {
   SqlLogEntry,
 } from '../types/game';
 
-export type ModalTab = 'consent' | 'kvkk' | 'privacy' | 'sqlite' | 'playconsole';
+export type ModalTab = 'consent' | 'kvkk' | 'privacy' | 'sqlite';
 
 interface NativeDialogProps {
   open: boolean;
@@ -151,6 +151,7 @@ interface LegalAndMobileModalProps {
   initialTab: ModalTab;
   consent: ConsentPreferences | null;
   isFirstLaunchOnboarding: boolean;
+  lang?: AppLanguage;
   onClose: () => void;
   onConsentSaved: (nextConsent: ConsentPreferences) => void;
   onDataWiped: () => void;
@@ -158,6 +159,7 @@ interface LegalAndMobileModalProps {
 
 const PRESET_QUERIES = [
   'SELECT * FROM leaderboard ORDER BY score DESC LIMIT 10',
+  'SELECT * FROM adventure_state',
   'SELECT * FROM consent_records ORDER BY id DESC LIMIT 5',
   'SELECT * FROM telemetry ORDER BY id DESC LIMIT 10',
   'SELECT * FROM sqlite_master',
@@ -168,12 +170,14 @@ export const LegalAndMobileModal: React.FC<LegalAndMobileModalProps> = ({
   initialTab,
   consent,
   isFirstLaunchOnboarding,
+  lang = 'tr',
   onClose,
   onConsentSaved,
   onDataWiped,
 }) => {
+  const t = getUiTranslations(lang);
   const [activeTab, setActiveTab] = useState<ModalTab>(initialTab);
-  const [privacyLang, setPrivacyLang] = useState<'tr' | 'en'>('tr');
+  const [privacyLang, setPrivacyLang] = useState<'tr' | 'en'>(lang === 'tr' ? 'tr' : 'en');
 
   // Consent checkbox state
   const [kvkkChecked, setKvkkChecked] = useState<boolean>(consent?.kvkkAccepted ?? true);
@@ -301,45 +305,47 @@ export const LegalAndMobileModal: React.FC<LegalAndMobileModalProps> = ({
   );
 
   const tabs: Array<{ id: ModalTab; label: string; icon: React.ReactNode }> = [
-    { id: 'consent', label: 'Açık Rıza & AdMob', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-    { id: 'kvkk', label: 'KVKK Metni', icon: <FileText className="h-3.5 w-3.5" /> },
-    { id: 'privacy', label: 'Gizlilik Politikası', icon: <Lock className="h-3.5 w-3.5" /> },
-    { id: 'sqlite', label: 'SQLite & Skorlar', icon: <Database className="h-3.5 w-3.5" /> },
-    { id: 'playconsole', label: 'Play Console & Mobil', icon: <Smartphone className="h-3.5 w-3.5" /> },
+    { id: 'consent', label: t.tabConsent, icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+    { id: 'kvkk', label: t.tabKvkk, icon: <FileText className="h-3.5 w-3.5" /> },
+    { id: 'privacy', label: t.tabPrivacy, icon: <Lock className="h-3.5 w-3.5" /> },
+    { id: 'sqlite', label: t.tabHistory, icon: <Database className="h-3.5 w-3.5" /> },
   ];
 
   return (
-    <NativeDialog open={open} onClose={onClose} ariaLabel="Grid Dash Yasal, SQLite ve Mobil Merkezi">
+    <NativeDialog
+      open={open}
+      onClose={onClose}
+      ariaLabel={t.legalCenterTitle}
+      className="rounded-[32px]"
+    >
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3.5 sm:px-6">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-5 py-3.5 sm:px-6">
         <div>
           <h2 className="font-display text-base font-bold text-white sm:text-lg">
-            {isFirstLaunchOnboarding
-              ? 'Grid Dash — KVKK Aydınlatma ve Açık Rıza Tercihleri'
-              : 'Gizlilik, SQLite & Play Console Merkezi'}
+            {isFirstLaunchOnboarding ? t.legalOnboardingTitle : t.legalCenterTitle}
           </h2>
           <p className="text-xs text-slate-400">
-            Sürüm {LEGAL_VERSION} · Çevrimdışı Yerel SQLite + Google AdMob Uyumlu
+            v{LEGAL_VERSION} · {t.legalCenterSub}
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Kapat"
-          className="rounded-lg border border-slate-700/80 bg-slate-800/70 p-1.5 text-slate-300 transition hover:bg-slate-700 hover:text-white"
+          aria-label={t.closeAria}
+          className="rounded-full border border-slate-700/80 bg-slate-800/70 p-2 text-slate-300 transition hover:bg-slate-700 hover:text-white"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5 border-b border-slate-800/90 bg-slate-950/50 px-4 py-2.5 sm:px-6">
+      <div className="flex flex-wrap gap-2 border-b border-slate-800/90 bg-slate-950/50 px-5 py-2.5 sm:px-6">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
               activeTab === tab.id
                 ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50'
                 : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
@@ -447,33 +453,31 @@ export const LegalAndMobileModal: React.FC<LegalAndMobileModalProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveConsent}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-lg transition hover:brightness-110"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-lg transition hover:brightness-110"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  Tercihleri Onayla ve Kaydet
+                  {t.saveConsentBtn}
                 </button>
                 <button
                   type="button"
                   onClick={handleWithdrawOptionalConsents}
-                  className="rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+                  className="rounded-full border border-slate-700 bg-slate-800/80 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
                 >
-                  İsteğe Bağlı Rızaları Geri Çek
+                  {t.withdrawConsentBtn}
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={handleWipeAllData}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold transition ${
                   confirmWipeStep
                     ? 'border-rose-400 bg-rose-600 text-white hover:bg-rose-500'
                     : 'border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
                 }`}
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                {confirmWipeStep
-                  ? 'Emin misiniz? Tüm Verileri Sil!'
-                  : 'Tüm Verilerimi Sil'}
+                {confirmWipeStep ? t.confirmWipeBtn : t.wipeAllBtn}
               </button>
             </div>
           </div>
@@ -586,30 +590,30 @@ export const LegalAndMobileModal: React.FC<LegalAndMobileModalProps> = ({
           </div>
         )}
 
-        {/* TAB 4: SQLITE LIVE CONSOLE & LEADERBOARD */}
+        {/* TAB 4: MATCH HISTORY, LEADERBOARD & OPTIONAL LOCAL LOGS */}
         {activeTab === 'sqlite' && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
-                <div className="text-[10px] uppercase text-slate-400">Toplam Oyun</div>
+              <div className="rounded-[22px] border border-slate-800 bg-slate-950/70 p-3">
+                <div className="text-[10px] uppercase text-slate-400">{t.gamesStat}</div>
                 <div className="font-display text-lg font-bold text-white">
                   {aggregateStats.totalGames}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
-                <div className="text-[10px] uppercase text-slate-400">En Yüksek Skor</div>
+              <div className="rounded-[22px] border border-slate-800 bg-slate-950/70 p-3">
+                <div className="text-[10px] uppercase text-slate-400">{t.recordStat}</div>
                 <div className="font-display text-lg font-bold text-emerald-300">
                   {aggregateStats.bestScore}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
-                <div className="text-[10px] uppercase text-slate-400">Temizlenen Satır</div>
+              <div className="rounded-[22px] border border-slate-800 bg-slate-950/70 p-3">
+                <div className="text-[10px] uppercase text-slate-400">{t.linesStat}</div>
                 <div className="font-display text-lg font-bold text-cyan-300">
                   {aggregateStats.totalLinesCleared}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
-                <div className="text-[10px] uppercase text-slate-400">Maks Kombo</div>
+              <div className="rounded-[22px] border border-slate-800 bg-slate-950/70 p-3">
+                <div className="text-[10px] uppercase text-slate-400">{t.comboStat}</div>
                 <div className="font-display text-lg font-bold text-amber-300">
                   x{Math.max(1, aggregateStats.highestCombo)}
                 </div>
@@ -617,25 +621,25 @@ export const LegalAndMobileModal: React.FC<LegalAndMobileModalProps> = ({
             </div>
 
             {/* Leaderboard */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+            <div className="rounded-[24px] border border-slate-800 bg-slate-950/70 p-4">
               <h4 className="mb-2 text-xs font-bold text-white">
-                Yerel SQLite Liderlik Tablosu (`leaderboard`)
+                {t.myTopScores}
               </h4>
               {leaderboard.length === 0 ? (
                 <p className="text-xs text-slate-400">
-                  Henüz kayıtlı oyun yok. Bir oyun tamamladığınızda skor otomatik olarak SQLite tablosuna işlenir.
+                  {t.noRecordedGames}
                 </p>
               ) : (
-                <div className="leaderboard-scroll max-h-40 overflow-auto">
+                <div className="leaderboard-scroll max-h-52 overflow-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-800 text-[11px] text-slate-400">
                       <tr>
                         <th className="py-1.5 pr-2">#</th>
-                        <th className="py-1.5 pr-2">Mod</th>
-                        <th className="py-1.5 pr-2">Skor</th>
-                        <th className="py-1.5 pr-2">Kombo</th>
-                        <th className="py-1.5 pr-2">Satır</th>
-                        <th className="py-1.5">Seviye</th>
+                        <th className="py-1.5 pr-2">{t.colMode}</th>
+                        <th className="py-1.5 pr-2">{t.colScore}</th>
+                        <th className="py-1.5 pr-2">{t.colCombo}</th>
+                        <th className="py-1.5 pr-2">{t.colLines}</th>
+                        <th className="py-1.5">{t.colLevel}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/70">
@@ -644,13 +648,13 @@ export const LegalAndMobileModal: React.FC<LegalAndMobileModalProps> = ({
                           <td className="py-1.5 pr-2 font-semibold text-slate-400">{idx + 1}</td>
                           <td className="py-1.5 pr-2">
                             <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                 row.mode === 'adventure'
                                   ? 'bg-violet-500/20 text-violet-300'
                                   : 'bg-emerald-500/20 text-emerald-300'
                               }`}
                             >
-                              {row.mode === 'adventure' ? 'Macera' : 'Klasik'}
+                              {row.mode === 'adventure' ? t.adventure : t.classic}
                             </span>
                           </td>
                           <td className="py-1.5 pr-2 font-bold text-amber-300">{row.score}</td>
@@ -665,208 +669,112 @@ export const LegalAndMobileModal: React.FC<LegalAndMobileModalProps> = ({
               )}
             </div>
 
-            {/* Interactive Read-only SQL Runner */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-cyan-300">
-                <Terminal className="h-3.5 w-3.5" />
-                Salt-Okunur SQL Sorgu Konsolu (`SELECT`)
-              </div>
-              <div className="mb-2 flex flex-wrap gap-1.5">
-                {PRESET_QUERIES.map((q) => (
+            {/* Collapsible Read-Only Local Record Inspector */}
+            <details className="rounded-[24px] border border-slate-800 bg-slate-950/60 p-3.5">
+              <summary className="cursor-pointer select-none text-xs font-semibold text-slate-300 transition hover:text-cyan-300">
+                {t.advancedInspectorTitle}
+              </summary>
+              <div className="mt-3 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-300">
+                  <Terminal className="h-3.5 w-3.5" />
+                  {t.queryRunnerTitle}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {PRESET_QUERIES.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => handleExecuteSql(q)}
+                      className="font-mono-code rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-300"
+                    >
+                      {q.replace('SELECT * FROM ', '')}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={sqlInput}
+                    onChange={(e) => setSqlInput(e.target.value)}
+                    className="font-mono-code flex-1 rounded-full border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+                    placeholder="SELECT * FROM leaderboard ORDER BY score DESC LIMIT 10"
+                  />
                   <button
-                    key={q}
                     type="button"
-                    onClick={() => handleExecuteSql(q)}
-                    className="font-mono-code rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-300"
+                    onClick={() => handleExecuteSql()}
+                    className="inline-flex items-center gap-1 rounded-full bg-cyan-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-400"
                   >
-                    {q.replace('SELECT * FROM ', '')}
+                    <Play className="h-3.5 w-3.5" />
+                    {t.runBtn}
                   </button>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={sqlInput}
-                  onChange={(e) => setSqlInput(e.target.value)}
-                  className="font-mono-code flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
-                  placeholder="SELECT * FROM leaderboard ORDER BY score DESC LIMIT 10"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleExecuteSql()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-400"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  Çalıştır
-                </button>
-              </div>
-
-              {sqlResult?.error && (
-                <p className="mt-2 text-xs text-rose-400">{sqlResult.error}</p>
-              )}
-
-              {sqlResult && !sqlResult.error && (
-                <div className="mt-2.5">
-                  <div className="mb-1 text-[11px] text-slate-400">
-                    {sqlResult.rowCount} satır döndü ({sqlResult.durationMs} ms)
-                  </div>
-                  <div className="sql-log-scroll max-h-36 overflow-auto rounded-lg border border-slate-800 bg-slate-900/90 p-2">
-                    <pre className="font-mono-code text-[11px] text-emerald-300">
-                      {JSON.stringify(sqlResult.rows, null, 2)}
-                    </pre>
-                  </div>
                 </div>
-              )}
-            </div>
 
-            {/* Live SQL Execution Logs */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h4 className="text-xs font-bold text-slate-200">
-                  Canlı SQL İşlem Günlüğü ({sqlLogs.length})
-                </h4>
-                <button
-                  type="button"
-                  onClick={refreshSqliteViews}
-                  className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300"
-                >
-                  Yenile
-                </button>
-              </div>
-              <div className="sql-log-scroll max-h-36 space-y-1.5 overflow-y-auto pr-1">
-                {sqlLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="font-mono-code rounded-lg border border-slate-800/80 bg-slate-900/70 px-2.5 py-1.5 text-[10px]"
-                  >
-                    <div className="flex items-center justify-between text-slate-400">
-                      <span>#{log.id} · {new Date(log.timestamp).toLocaleTimeString('tr-TR')}</span>
-                      <span>
-                        {log.rowsAffected} satır · {log.durationMs} ms
-                      </span>
+                {sqlResult?.error && (
+                  <p className="text-xs text-rose-400">{sqlResult.error}</p>
+                )}
+
+                {sqlResult && !sqlResult.error && (
+                  <div>
+                    <div className="mb-1 text-[11px] text-slate-400">
+                      {sqlResult.rowCount} {t.rowsReturned} ({sqlResult.durationMs} ms)
                     </div>
-                    <div className="mt-0.5 break-all text-cyan-300">{log.sql}</div>
+                    <div className="sql-log-scroll max-h-36 overflow-auto rounded-2xl border border-slate-800 bg-slate-900/90 p-2">
+                      <pre className="font-mono-code text-[11px] text-emerald-300">
+                        {JSON.stringify(sqlResult.rows, null, 2)}
+                      </pre>
+                    </div>
                   </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+                )}
 
-        {/* TAB 5: PLAY CONSOLE, ADMOB & REACT NATIVE BRIDGE */}
-        {activeTab === 'playconsole' && (
-          <div className="space-y-4">
-            {/* AdMob Monetization Card (NO active subscriptions) */}
-            <div className="rounded-xl border border-cyan-500/35 bg-gradient-to-br from-cyan-500/10 to-slate-900 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold text-cyan-300">
-                  AdMob Bağlantı & Gelecek Abonelik Altyapısı Hazır
-                </h3>
-                <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                  Yalnızca Google AdMob (Ücretsiz Model)
-                </span>
-              </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                Uygulamada şu an <strong>hiçbir aktif ücretli abonelik veya üyelik satışı bulunmamaktadır</strong> (`subscriptionsEnabled: {String(MONETIZATION_CONFIG.subscriptionsEnabled)}`). Gelir modeli yalnızca Google AdMob banner, oyun arası geçiş (interstitial) ve ödüllü (rewarded) reklamlara dayanır; gelecek sürümler için abonelik/reklamsız kanca arayüzü (`SubscriptionFutureHook`) altyapıda hazırdır (`futureSubscriptionHooksReady: {String(MONETIZATION_CONFIG.futureSubscriptionHooksReady)}`).
-              </p>
-
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2.5 text-[11px]">
-                  <div className="font-semibold text-slate-300">Aktif KVKK AdMob Modu</div>
-                  <div className="mt-1 font-mono-code text-amber-300">
-                    {personalizedActive
-                      ? 'Kişiselleştirilmiş (NPA: false)'
-                      : 'Kişiselleştirilmemiş (NPA: true)'}
+                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h4 className="text-xs font-bold text-slate-200">
+                      {t.recordLogsTitle} ({sqlLogs.length})
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={refreshSqliteViews}
+                      className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-semibold text-cyan-400 hover:text-cyan-300"
+                    >
+                      {t.refreshBtn}
+                    </button>
                   </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2.5 text-[11px]">
-                  <div className="font-semibold text-slate-300">Geçiş Reklamı Sıklık Sınırı</div>
-                  <div className="mt-1 font-mono-code text-cyan-300">
-                    Her {MONETIZATION_CONFIG.interstitialEveryNGames} oyunda 1 (oyun arası)
+                  <div className="sql-log-scroll max-h-32 space-y-1.5 overflow-y-auto pr-1">
+                    {sqlLogs.map((log) => (
+                      <div
+                        key={log.id}
+                        className="font-mono-code rounded-2xl border border-slate-800/80 bg-slate-900/70 px-3 py-1.5 text-[10px]"
+                      >
+                        <div className="flex items-center justify-between text-slate-400">
+                          <span>#{log.id} · {new Date(log.timestamp).toLocaleTimeString('tr-TR')}</span>
+                          <span>
+                            {log.rowsAffected} · {log.durationMs} ms
+                          </span>
+                        </div>
+                        <div className="mt-0.5 break-all text-cyan-300">{log.sql}</div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
-
-              <div className="mt-2.5 rounded-lg border border-slate-800 bg-slate-950/80 p-2.5 text-[10px] font-mono-code text-slate-400">
-                <div>Banner Test ID: {ADMOB_TEST_IDS.banner}</div>
-                <div>Interstitial Test ID: {ADMOB_TEST_IDS.interstitial}</div>
-                <div>Rewarded Test ID: {ADMOB_TEST_IDS.rewarded}</div>
-              </div>
-            </div>
-
-            {/* Play Console Readiness */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-              <h4 className="text-xs font-bold text-white">
-                Google Play Console Uyumluluk Kontrol Listesi
-              </h4>
-              <ul className="mt-2 space-y-1.5 text-xs text-slate-300">
-                <li>• Android Paket Kimliği: <code className="font-mono-code text-emerald-300">com.griddash.blockpuzzle</code> · Target SDK 35</li>
-                <li>• İzinler: Yalnızca <code className="font-mono-code text-cyan-300">VIBRATE</code>, <code className="font-mono-code text-cyan-300">INTERNET</code>, <code className="font-mono-code text-cyan-300">ACCESS_NETWORK_STATE</code>, <code className="font-mono-code text-cyan-300">AD_ID</code> (Kamera/Mikrofon/Konum/Depolama engelli)</li>
-                <li>• KVKK İlk Açılış Onay Kapısı & Anlık "Tüm Verilerimi Sil" desteği aktif</li>
-                <li>• Bağımsız Play Console URL Sayfaları:</li>
-              </ul>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                <a
-                  href="/privacy-policy.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-slate-800"
-                >
-                  /privacy-policy.html <ExternalLink className="h-3 w-3" />
-                </a>
-                <a
-                  href="/kvkk.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-slate-800"
-                >
-                  /kvkk.html <ExternalLink className="h-3 w-3" />
-                </a>
-                <a
-                  href="/account-data-deletion.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-slate-800"
-                >
-                  /account-data-deletion.html <ExternalLink className="h-3 w-3" />
-                </a>
-                <a
-                  href="/app-ads.txt"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-slate-800"
-                >
-                  /app-ads.txt <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
-
-            {/* React Native Bridge Overview */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-              <h4 className="text-xs font-bold text-violet-300">
-                React Native & expo-sqlite Android Sürümü (`mobile/App.tsx`)
-              </h4>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                Android Play Store paketi `mobile/` klasöründe Expo + React Native + `expo-sqlite` (`griddash.db`) mimarisi ile yer alır. EAS production profili `mobile/eas.json` üzerinden Play Console’un zorunlu kıldığı `.aab` (Android App Bundle) çıktısını üretir ve AdMob + KVKK tercihlerini yerel veritabanıyla senkronize tutar.
-              </p>
-            </div>
+            </details>
           </div>
         )}
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between border-t border-slate-800 bg-slate-950/60 px-4 py-3 sm:px-6">
+      <div className="flex items-center justify-between border-t border-slate-800 bg-slate-950/60 px-5 py-3 sm:px-6">
         <span className="text-[11px] text-slate-400">
           {consent?.kvkkAccepted
-            ? `KVKK Onaylı (${consent.consentTimestamp ? new Date(consent.consentTimestamp).toLocaleDateString('tr-TR') : 'Aktif'})`
-            : 'KVKK Onayı Bekleniyor'}
+            ? `${t.kvkkApprovedStatus} (${consent.consentTimestamp ? new Date(consent.consentTimestamp).toLocaleDateString('tr-TR') : '✓'})`
+            : t.kvkkPendingStatus}
         </span>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+          className="rounded-full border border-slate-700 bg-slate-800 px-4 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
         >
-          Kapat
+          {t.closeBtn}
         </button>
       </div>
     </NativeDialog>

@@ -12,6 +12,9 @@ const env: Record<string, string | undefined> =
     (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env) ||
   {};
 
+export const ADMOB_PUBLISHER_ID =
+  env.VITE_ADMOB_PUBLISHER_ID || 'pub-1164437179631750';
+
 export const ADMOB_TEST_IDS = {
   appId: env.VITE_ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713',
   banner: env.VITE_ADMOB_BANNER_ID || 'ca-app-pub-3940256099942544/6300978111',

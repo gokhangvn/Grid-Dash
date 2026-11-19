@@ -24,6 +24,9 @@ export const defaultNoSubscriptionProvider: SubscriptionEntitlementProvider = {
   },
 };
 
+export const ADMOB_PUBLISHER_ID =
+  process.env.EXPO_PUBLIC_ADMOB_PUBLISHER_ID || 'pub-1164437179631750';
+
 export const ADMOB_OFFICIAL_TEST_IDS = {
   APP_ID_ANDROID: 'ca-app-pub-3940256099942544~3347511713',
   BANNER_ANDROID: 'ca-app-pub-3940256099942544/6300978111',
@@ -63,6 +66,9 @@ type GoogleAdsNamespace = typeof GoogleMobileAdsModuleType;
 
 let cachedAdsModule: GoogleAdsNamespace | null | undefined;
 let sdkInitialized = false;
+let umpCanRequestAds = true;
+let umpPersonalizedAllowed = true;
+let umpPrivacyOptionsRequired = false;
 let lastInterstitialTimestamp = 0;
 let completedRoundsSinceInterstitial = 0;
 let entitlementProvider: SubscriptionEntitlementProvider = defaultNoSubscriptionProvider;
@@ -97,11 +103,11 @@ export function getAdRequestOptions(consentOverride?: MobileConsentPreferences |
   requestNonPersonalizedAdsOnly: boolean;
 } {
   const consent = consentOverride !== undefined ? consentOverride : getConsent();
-  const personalizedAllowed = Boolean(
+  const kvkkPersonalizedAllowed = Boolean(
     consent?.kvkkAccepted && consent?.explicitConsentPersonalization
   );
   return {
-    requestNonPersonalizedAdsOnly: !personalizedAllowed,
+    requestNonPersonalizedAdsOnly: !(kvkkPersonalizedAllowed && umpPersonalizedAllowed),
   };
 }
 
@@ -119,10 +125,13 @@ export function getMonetizationStatus() {
   const { requestNonPersonalizedAdsOnly } = getAdRequestOptions();
   return {
     provider: 'google-admob' as const,
+    publisherId: ADMOB_PUBLISHER_ID,
     subscriptionsEnabled: SUBSCRIPTIONS_ENABLED,
     entitlementProvider: entitlementProvider.providerName,
     nativeSdkLoaded: isNativeAdMobAvailable(),
     requestNonPersonalizedAdsOnly,
+    umpCanRequestAds,
+    umpPrivacyOptionsRequired,
     unitIds: ADMOB_UNIT_IDS,
   };
 }
@@ -132,17 +141,110 @@ export async function shouldSuppressAds(): Promise<boolean> {
   return entitlementProvider.hasAdFreeEntitlement();
 }
 
+async function syncUmpUserChoices(ads: GoogleAdsNamespace): Promise<void> {
+  try {
+    const info = await ads.AdsConsent.getConsentInfo();
+    umpCanRequestAds = info.canRequestAds;
+    umpPrivacyOptionsRequired =
+      info.privacyOptionsRequirementStatus ===
+      ads.AdsConsentPrivacyOptionsRequirementStatus.REQUIRED;
+
+    const gdprApplies = await ads.AdsConsent.getGdprApplies();
+    if (gdprApplies) {
+      const choices = await ads.AdsConsent.getUserChoices();
+      umpPersonalizedAllowed = Boolean(
+        choices.selectPersonalisedAds && choices.storeAndAccessInformationOnDevice
+      );
+    } else {
+      umpPersonalizedAllowed = true;
+    }
+  } catch {
+    // Keep conservative default if UMP query fails
+  }
+}
+
+export async function openUmpPrivacyOptions(): Promise<{
+  opened: boolean;
+  canRequestAds: boolean;
+  privacyOptionsRequired: boolean;
+}> {
+  const ads = getNativeAdsModule();
+  if (!ads || !ads.AdsConsent) {
+    return {
+      opened: false,
+      canRequestAds: umpCanRequestAds,
+      privacyOptionsRequired: umpPrivacyOptionsRequired,
+    };
+  }
+  try {
+    const info = await ads.AdsConsent.showPrivacyOptionsForm();
+    umpCanRequestAds = info.canRequestAds;
+    umpPrivacyOptionsRequired =
+      info.privacyOptionsRequirementStatus ===
+      ads.AdsConsentPrivacyOptionsRequirementStatus.REQUIRED;
+    await syncUmpUserChoices(ads);
+    return {
+      opened: true,
+      canRequestAds: umpCanRequestAds,
+      privacyOptionsRequired: umpPrivacyOptionsRequired,
+    };
+  } catch {
+    return {
+      opened: false,
+      canRequestAds: umpCanRequestAds,
+      privacyOptionsRequired: umpPrivacyOptionsRequired,
+    };
+  }
+}
+
+export function resetUmpConsent(): void {
+  umpCanRequestAds = true;
+  umpPersonalizedAllowed = true;
+  umpPrivacyOptionsRequired = false;
+  const ads = getNativeAdsModule();
+  if (ads?.AdsConsent) {
+    try {
+      ads.AdsConsent.reset();
+    } catch {
+      // Ignore UMP reset errors in unsupported environments
+    }
+  }
+}
+
 export async function initializeAdMobSdk(): Promise<{
   mode: 'native-admob' | 'expo-go-fallback';
   nonPersonalizedOnly: boolean;
+  umpStatus: 'gathered' | 'expo-go-fallback' | 'error';
 }> {
-  const { requestNonPersonalizedAdsOnly } = getAdRequestOptions();
   const ads = getNativeAdsModule();
   if (!ads) {
-    return { mode: 'expo-go-fallback', nonPersonalizedOnly: requestNonPersonalizedAdsOnly };
+    const { requestNonPersonalizedAdsOnly } = getAdRequestOptions();
+    return {
+      mode: 'expo-go-fallback',
+      nonPersonalizedOnly: requestNonPersonalizedAdsOnly,
+      umpStatus: 'expo-go-fallback',
+    };
   }
 
-  if (!sdkInitialized) {
+  let umpStatus: 'gathered' | 'expo-go-fallback' | 'error' = 'gathered';
+  try {
+    if (ads.AdsConsent) {
+      const info = await ads.AdsConsent.gatherConsent({
+        tagForUnderAgeOfConsent: false,
+      });
+      umpCanRequestAds = info.canRequestAds;
+      umpPrivacyOptionsRequired =
+        info.privacyOptionsRequirementStatus ===
+        ads.AdsConsentPrivacyOptionsRequirementStatus.REQUIRED;
+      await syncUmpUserChoices(ads);
+    }
+  } catch {
+    umpStatus = 'error';
+  }
+
+  const { requestNonPersonalizedAdsOnly } = getAdRequestOptions();
+
+  if (!sdkInitialized && umpCanRequestAds) {
     try {
       await ads.default().setRequestConfiguration({
         maxAdContentRating: ads.MaxAdContentRating.T,
@@ -152,11 +254,19 @@ export async function initializeAdMobSdk(): Promise<{
       await ads.default().initialize();
       sdkInitialized = true;
     } catch {
-      return { mode: 'expo-go-fallback', nonPersonalizedOnly: requestNonPersonalizedAdsOnly };
+      return {
+        mode: 'expo-go-fallback',
+        nonPersonalizedOnly: requestNonPersonalizedAdsOnly,
+        umpStatus,
+      };
     }
   }
 
-  return { mode: 'native-admob', nonPersonalizedOnly: requestNonPersonalizedAdsOnly };
+  return {
+    mode: 'native-admob',
+    nonPersonalizedOnly: requestNonPersonalizedAdsOnly,
+    umpStatus,
+  };
 }
 
 export function recordRoundFinished(): void {
@@ -375,7 +485,7 @@ export const AdMobBannerSlot: React.FC<AdMobBannerSlotProps> = ({
       React.createElement(
         View,
         { style: bannerStyles.badge },
-        React.createElement(Text, { style: bannerStyles.badgeText }, 'ADMOB TEST')
+        React.createElement(Text, { style: bannerStyles.badgeText }, 'ADMOB')
       ),
       React.createElement(
         View,
@@ -383,14 +493,12 @@ export const AdMobBannerSlot: React.FC<AdMobBannerSlotProps> = ({
         React.createElement(
           Text,
           { style: bannerStyles.title, numberOfLines: 1 },
-          nonPersonalizedOnly
-            ? 'Banner Reklam Alanı (Kişiselleştirilmemiş / NPA)'
-            : 'Banner Reklam Alanı (Kişiselleştirilmiş Rızalı)'
+          'Google AdMob · Banner Reklam Alanı'
         ),
         React.createElement(
           Text,
           { style: bannerStyles.sub, numberOfLines: 1 },
-          `Unit: ${ADMOB_UNIT_IDS.banner} • Expo Go Preview`
+          'Adaptive Banner (Mobil Uyumlu)'
         )
       )
     );
@@ -414,20 +522,21 @@ const bannerStyles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 54,
+    minHeight: 60,
     backgroundColor: '#070b13',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(148, 163, 184, 0.14)',
-    paddingTop: 4,
+    borderTopColor: 'rgba(148, 163, 184, 0.16)',
+    paddingTop: 6,
+    paddingBottom: 4,
   },
   fallbackContainer: {
     width: '100%',
-    minHeight: 54,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: 60,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     backgroundColor: '#0c1322',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(56, 189, 248, 0.25)',
+    borderTopColor: 'rgba(56, 189, 248, 0.28)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,

@@ -142,7 +142,7 @@ dialog:modal {
   overscroll-behavior: contain;
   margin: auto;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 1.5rem;
+  border-radius: 2rem;
   background: linear-gradient(165deg, rgba(15, 23, 42, 0.97) 0%, rgba(8, 13, 28, 0.99) 100%);
   color: #f8fafc;
   padding: 0;

@@ -142,10 +142,161 @@ export const BLOCK_SHAPES: BlockShape[] = [
   makeShape('s-2', 'S Blok', [[1, 0], [1, 1], [0, 1]], 'amber'),
 
   // Diagonals
-  makeShape('diag-2a', 'Çapraz 2', [[1, 0], [0, 1]], 'blue'),
-  makeShape('diag-2b', 'Çapraz 2', [[0, 1], [1, 0]], 'blue'),
-  makeShape('diag-3', 'Çapraz 3', [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 'cyan'),
+  makeShape('diag-2a', 'Çapraz 2 (Sol)', [[1, 0], [0, 1]], 'blue'),
+  makeShape('diag-2b', 'Çapraz 2 (Sağ)', [[0, 1], [1, 0]], 'blue'),
+  makeShape('diag-3', 'Çapraz 3 (Sol)', [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 'amber'),
+  makeShape('diag-3b', 'Çapraz 3 (Sağ)', [[0, 0, 1], [0, 1, 0], [1, 0, 0]], 'amber'),
 ];
+
+const ALL_COLORS = Object.keys(COLOR_PALETTE) as BlockColor[];
+
+const ASCII_COLOR_MAP: Record<string, BlockColor> = {
+  E: 'emerald',
+  C: 'cyan',
+  A: 'amber',
+  R: 'rose',
+  V: 'violet',
+  O: 'orange',
+  B: 'blue',
+};
+
+const ADVENTURE_TEMPLATES: Array<{ title: string; pattern: string[] }> = [
+  {
+    title: 'Başlangıç Adası',
+    pattern: [
+      '........',
+      '.E....C.',
+      '..E..C..',
+      '...AA...',
+      '...AA...',
+      '..B..R..',
+      '.B....R.',
+      '........',
+    ],
+  },
+  {
+    title: 'Turkuaz Köprü',
+    pattern: [
+      'C......C',
+      '.C....C.',
+      '..B..B..',
+      '........',
+      '........',
+      '..E..E..',
+      '.O....O.',
+      'O......O',
+    ],
+  },
+  {
+    title: 'Elmas Çerçeve',
+    pattern: [
+      '...VV...',
+      '..V..V..',
+      '.C....C.',
+      'R......R',
+      'R......R',
+      '.C....C.',
+      '..A..A..',
+      '...AA...',
+    ],
+  },
+  {
+    title: 'Zümrüt Labirent',
+    pattern: [
+      'EE....CC',
+      'E......C',
+      '..O..O..',
+      '........',
+      '........',
+      '..B..B..',
+      'R......V',
+      'RR....VV',
+    ],
+  },
+  {
+    title: 'İkiz Kuleler',
+    pattern: [
+      '.AA..BB.',
+      '.A....B.',
+      '.A....B.',
+      '........',
+      '........',
+      '.E....R.',
+      '.E....R.',
+      '.EE..RR.',
+    ],
+  },
+  {
+    title: 'Dama Tahtası',
+    pattern: [
+      '........',
+      '.C.E.C..',
+      '..A.V.A.',
+      '.R.O.R..',
+      '..B.C.B.',
+      '.V.A.V..',
+      '..E.R.E.',
+      '........',
+    ],
+  },
+  {
+    title: 'Kale Surları',
+    pattern: [
+      'RR....RR',
+      'R......R',
+      '..VVVV..',
+      '........',
+      '........',
+      '..CCCC..',
+      'O......O',
+      'OO....OO',
+    ],
+  },
+  {
+    title: 'Kozmik Çark',
+    pattern: [
+      '..BB....',
+      '...B..AA',
+      '....A...',
+      'OO....EE',
+      'EE....OO',
+      '...V....',
+      'CC..V...',
+      '....CC..',
+    ],
+  },
+  {
+    title: 'Çifte Kemer',
+    pattern: [
+      '.EEEEEE.',
+      'E......E',
+      '..B..B..',
+      '........',
+      '........',
+      '..O..O..',
+      'R......R',
+      '.RRRRRR.',
+    ],
+  },
+  {
+    title: 'Kristal Zirve',
+    pattern: [
+      'V..AA..V',
+      '.V....V.',
+      '..C..C..',
+      '...RR...',
+      '...BB...',
+      '..E..E..',
+      '.O....O.',
+      'O..AA..O',
+    ],
+  },
+];
+
+function rotateColor(color: BlockColor, offset: number): BlockColor {
+  const idx = ALL_COLORS.indexOf(color);
+  return ALL_COLORS[(idx + offset) % ALL_COLORS.length];
+}
 
 export function createEmptyGrid(): GridMatrix {
   return Array.from({ length: GRID_SIZE }, () =>
@@ -164,59 +315,27 @@ export function createAdventureGrid(level: number): {
   title: string;
 } {
   const safeLevel = Math.max(1, Math.floor(level));
-  const grid = createEmptyGrid();
-  const colors: BlockColor[] = ['violet', 'cyan', 'emerald', 'amber', 'rose', 'orange', 'blue'];
+  const templateIndex = (safeLevel - 1) % ADVENTURE_TEMPLATES.length;
+  const cycleOffset = Math.floor((safeLevel - 1) / ADVENTURE_TEMPLATES.length);
+  const template = ADVENTURE_TEMPLATES[templateIndex];
 
-  const patternType = (safeLevel - 1) % 4;
-  if (patternType === 0) {
-    // Corner diamond clusters leaving clear row/col opportunities
-    const coords = [
-      [1, 1], [1, 6], [6, 1], [6, 6],
-      [2, 2], [2, 5], [5, 2], [5, 5],
-      [3, 3], [4, 4],
-    ];
-    coords.forEach(([r, c], idx) => {
-      grid[r][c] = colors[(safeLevel + idx) % colors.length];
-    });
-  } else if (patternType === 1) {
-    // Almost-full rows/cols waiting for smart clears
-    for (let c = 0; c < GRID_SIZE; c++) {
-      if (c !== 3 && c !== 4) grid[2][c] = colors[(c + safeLevel) % colors.length];
-      if (c !== 1 && c !== 6) grid[5][c] = colors[(c + safeLevel + 2) % colors.length];
-    }
-  } else if (patternType === 2) {
-    // Cross checkerboard islands
-    for (let r = 1; r <= 6; r++) {
-      for (let c = 1; c <= 6; c++) {
-        if ((r + c) % 3 === 0 && r !== 3 && c !== 4) {
-          grid[r][c] = colors[(r + c + safeLevel) % colors.length];
-        }
-      }
-    }
-  } else {
-    // Twin vertical pillars
-    for (let r = 1; r <= 6; r++) {
-      if (r !== 4) {
-        grid[r][1] = colors[(r + safeLevel) % colors.length];
-        grid[r][6] = colors[(r + safeLevel + 3) % colors.length];
+  const grid = createEmptyGrid();
+  for (let r = 0; r < GRID_SIZE; r += 1) {
+    const rowStr = template.pattern[r];
+    for (let c = 0; c < GRID_SIZE; c += 1) {
+      const mapped = ASCII_COLOR_MAP[rowStr[c]];
+      if (mapped) {
+        const targetR = cycleOffset % 2 === 1 ? GRID_SIZE - 1 - r : r;
+        grid[targetR][c] = cycleOffset > 0 ? rotateColor(mapped, cycleOffset) : mapped;
       }
     }
   }
 
-  const targetLines = Math.min(20, 4 + safeLevel * 2);
-  const targetScore = 450 + (safeLevel - 1) * 350;
-  const titles = [
-    'Zümrüt Başlangıç',
-    'Çifte Hat Kapısı',
-    'Kristal Kavşağı',
-    'Safir Kuleleri',
-  ];
-
   return {
     grid,
-    targetScore,
-    targetLines,
-    title: `Bölüm ${safeLevel}: ${titles[patternType]}`,
+    targetScore: 300 + (safeLevel - 1) * 200,
+    targetLines: 3 + Math.floor((safeLevel - 1) * 1.4),
+    title: `${safeLevel}. ${template.title}`,
   };
 }
 
@@ -332,6 +451,7 @@ export function placeAndEvaluate(
   nextCombo: number;
   pointsEarned: number;
   allCleared: boolean;
+  clearedCellDetails: Array<{ row: number; col: number; color: BlockColor }>;
 } {
   const nextGrid = cloneGrid(grid);
   for (let r = 0; r < shape.matrix.length; r++) {
@@ -363,37 +483,31 @@ export function placeAndEvaluate(
     if (allFilled) clearedCols.push(c);
   }
 
-  for (const r of clearedRows) {
+  const clearedRowSet = new Set(clearedRows);
+  const clearedColSet = new Set(clearedCols);
+  const clearedCellDetails: Array<{ row: number; col: number; color: BlockColor }> = [];
+
+  for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
-      nextGrid[r][c] = null;
-    }
-  }
-  for (const c of clearedCols) {
-    for (let r = 0; r < GRID_SIZE; r++) {
-      nextGrid[r][c] = null;
+      if (clearedRowSet.has(r) || clearedColSet.has(c)) {
+        const existing = nextGrid[r][c];
+        if (existing !== null) {
+          clearedCellDetails.push({ row: r, col: c, color: existing });
+        }
+        nextGrid[r][c] = null;
+      }
     }
   }
 
   const linesCleared = clearedRows.length + clearedCols.length;
   const nextCombo = linesCleared > 0 ? currentCombo + 1 : 0;
 
-  let allCleared = false;
-  if (linesCleared > 0) {
-    allCleared = nextGrid.every((row) => row.every((cell) => cell === null));
-  }
+  const allCleared = nextGrid.every((row) => row.every((cell) => cell === null));
 
   const basePlacementPoints = shape.cellCount * 10;
   const lineClearBase =
-    linesCleared === 0
-      ? 0
-      : linesCleared === 1
-      ? 100
-      : linesCleared === 2
-      ? 260
-      : linesCleared === 3
-      ? 480
-      : linesCleared * 220;
-  const comboMultiplier = Math.max(1, nextCombo);
+    linesCleared > 0 ? linesCleared * 100 + (linesCleared - 1) * 50 : 0;
+  const comboMultiplier = linesCleared > 0 ? Math.max(1, nextCombo) : 1;
   const allClearBonus = allCleared ? 300 : 0;
   const pointsEarned =
     basePlacementPoints + lineClearBase * comboMultiplier + allClearBonus;
@@ -406,6 +520,7 @@ export function placeAndEvaluate(
     nextCombo,
     pointsEarned,
     allCleared,
+    clearedCellDetails,
   };
 }
 
@@ -413,20 +528,29 @@ export function applyBomb3x3(
   grid: GridMatrix,
   centerRow: number,
   centerCol: number
-): { nextGrid: GridMatrix; clearedCells: number } {
+): {
+  nextGrid: GridMatrix;
+  clearedCells: number;
+  clearedCoords: Array<{ row: number; col: number; color: BlockColor }>;
+} {
   const nextGrid = cloneGrid(grid);
   let clearedCells = 0;
+  const clearedCoords: Array<{ row: number; col: number; color: BlockColor }> = [];
   for (let dr = -1; dr <= 1; dr++) {
     for (let dc = -1; dc <= 1; dc++) {
       const r = centerRow + dr;
       const c = centerCol + dc;
       if (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE && nextGrid[r][c] !== null) {
+        const color = nextGrid[r][c];
+        if (color !== null) {
+          clearedCoords.push({ row: r, col: c, color });
+        }
         nextGrid[r][c] = null;
         clearedCells++;
       }
     }
   }
-  return { nextGrid, clearedCells };
+  return { nextGrid, clearedCells, clearedCoords };
 }
 
 export function calculateOccupancyPct(grid: GridMatrix): number {
@@ -441,19 +565,67 @@ export function calculateOccupancyPct(grid: GridMatrix): number {
 
 let uidCounter = 0;
 
+function pickWeightedShape(
+  pool: BlockShape[],
+  occupancyPct: number,
+  excludeIds: Set<string>
+): BlockShape {
+  const filtered = pool.filter((s) => !excludeIds.has(s.id));
+  const candidates = filtered.length > 0 ? filtered : pool;
+
+  const weights = candidates.map((shape) => {
+    if (occupancyPct >= 65) {
+      if (shape.cellCount <= 2) return 5;
+      if (shape.cellCount <= 4) return 3;
+      return 1;
+    }
+    if (occupancyPct >= 40) {
+      if (shape.cellCount <= 4) return 4;
+      return 2;
+    }
+    if (shape.cellCount === 1 || shape.cellCount === 9) return 1.5;
+    return 3;
+  });
+
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  let roll = Math.random() * totalWeight;
+  for (let i = 0; i < candidates.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) {
+      return candidates[i];
+    }
+  }
+  return candidates[candidates.length - 1];
+}
+
+function pickDistinctColor(usedColors: Set<BlockColor>, fallback: BlockColor): BlockColor {
+  const available = ALL_COLORS.filter((color) => !usedColors.has(color));
+  const source = available.length > 0 ? available : ALL_COLORS;
+  if (source.length === 0) return fallback;
+  return source[Math.floor(Math.random() * source.length)];
+}
+
 export function generateTray(grid: GridMatrix): TrayPiece[] {
+  const occupancyPct = calculateOccupancyPct(grid);
   const placeable = BLOCK_SHAPES.filter((s) => canPlaceAnywhere(grid, s.matrix));
-  const pool = placeable.length > 0 ? placeable : BLOCK_SHAPES;
 
+  const chosenIds = new Set<string>();
+  const usedColors = new Set<BlockColor>();
   const picked: BlockShape[] = [];
-  // Ensure first piece is guaranteed placeable if any shape fits on current board
-  const first = pool[Math.floor(Math.random() * pool.length)];
-  picked.push(first);
 
-  for (let i = 1; i < 3; i++) {
-    const source = Math.random() < 0.72 && placeable.length > 0 ? placeable : BLOCK_SHAPES;
-    const candidate = source[Math.floor(Math.random() * source.length)];
-    picked.push(candidate);
+  for (let slot = 0; slot < 3; slot++) {
+    const pool = slot === 0 && placeable.length > 0 ? placeable : BLOCK_SHAPES;
+    const baseShape = pickWeightedShape(pool, occupancyPct, chosenIds);
+    chosenIds.add(baseShape.id);
+
+    const color = pickDistinctColor(usedColors, baseShape.color);
+    usedColors.add(color);
+
+    picked.push({
+      ...baseShape,
+      matrix: baseShape.matrix.map((row) => [...row]),
+      color,
+    });
   }
 
   return picked.map((shape) => {

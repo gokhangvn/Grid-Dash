@@ -198,6 +198,8 @@ function main() {
     'public/logos/logo-2.svg',
     'public/logos/logo-3.svg',
     'public/logos/logo-4.svg',
+    'public/manifest.webmanifest',
+    'public/sw.js',
     'scripts/apply-logo.mjs',
     '.github/workflows/ci-cd-playstore.yml',
   ];
@@ -258,6 +260,13 @@ function main() {
     dbText,
     /griddash_sqlite_v1[\s\S]*wipeAllUserData[\s\S]*gridSqliteDb/,
     'Missing expected SQLite storage key or wipeAllUserData/gridSqliteDb exports'
+  );
+  checkRegex(
+    'SQLiteDB',
+    'sqliteDb.ts includes adventure_state table & progress persistence',
+    dbText,
+    /adventure_state[\s\S]*saveAdventureProgress[\s\S]*getAdventureState/,
+    'Missing adventure_state persistence in src/db/sqliteDb.ts'
   );
 
   const adMobText = readUtf8IfPresent('src/services/adMobService.ts');
@@ -344,12 +353,22 @@ function main() {
     'mobile/app.json',
     'mobile/eas.json',
     'mobile/src/db/nativeSqlite.ts',
+    'mobile/src/engine/audioAndParticles.ts',
     'mobile/src/legal/consentTexts.ts',
     'mobile/App.tsx',
   ];
   for (const rel of requiredMobileFiles) {
     checkFileExists('MobileFiles', rel, 20);
   }
+
+  const mobileDbText = readUtf8IfPresent('mobile/src/db/nativeSqlite.ts');
+  checkRegex(
+    'MobileSQLite',
+    'mobile/src/db/nativeSqlite.ts includes telemetry & saved_session tables',
+    mobileDbText,
+    /CREATE TABLE IF NOT EXISTS telemetry[\s\S]*CREATE TABLE IF NOT EXISTS saved_session/,
+    'Missing telemetry or saved_session table in mobile/src/db/nativeSqlite.ts'
+  );
 
   checkAnyFileExists(
     'MobileFiles',
@@ -378,6 +397,13 @@ function main() {
       mobileAdMob.text,
       /(subscriptionsEnabled|SUBSCRIPTIONS_ENABLED)\s*[:=]\s*false[\s\S]*requestNonPersonalizedAdsOnly|requestNonPersonalizedAdsOnly[\s\S]*(subscriptionsEnabled|SUBSCRIPTIONS_ENABLED)\s*[:=]\s*false/,
       'Expected subscriptions disabled (false) and requestNonPersonalizedAdsOnly handling'
+    );
+    checkRegex(
+      'MobileAdMob',
+      'mobile AdMob service integrates Google UMP AdsConsent',
+      mobileAdMob.text,
+      /AdsConsent[\s\S]*(gatherConsent[\s\S]*showPrivacyOptionsForm|showPrivacyOptionsForm[\s\S]*gatherConsent)/,
+      'Expected AdsConsent.gatherConsent and showPrivacyOptionsForm in mobile AdMob service'
     );
   }
 
@@ -504,6 +530,8 @@ function main() {
       'dist/kvkk.html',
       'dist/account-data-deletion.html',
       'dist/app-ads.txt',
+      'dist/manifest.webmanifest',
+      'dist/sw.js',
       'dist/logos/logo-1.svg',
       'dist/logos/logo-2.svg',
       'dist/logos/logo-3.svg',

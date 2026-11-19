@@ -226,7 +226,7 @@ async function main() {
 
       const master = gridSqliteDb.runCustomReadQuery('SELECT * FROM sqlite_master');
       assert.equal(master.error, undefined);
-      assert.equal(master.rowCount, 3);
+      assert.equal(master.rowCount, 4);
 
       gridSqliteDb.recordScore('classic', 1200, 3, 10, 1);
       gridSqliteDb.recordScore('adventure', 1800, 4, 15, 2);
@@ -252,6 +252,29 @@ async function main() {
       assert.equal(selectClassic.error, undefined);
       assert.equal(selectClassic.rowCount, 1);
       assert.equal(selectClassic.rows[0].score, 1200);
+
+      const selectOr = gridSqliteDb.runCustomReadQuery(
+        "SELECT mode, score FROM leaderboard WHERE mode = 'classic' OR score >= 1800 ORDER BY score DESC"
+      );
+      assert.equal(selectOr.error, undefined);
+      assert.equal(selectOr.rowCount, 2);
+
+      const grouped = gridSqliteDb.runCustomReadQuery(
+        'SELECT mode, COUNT(*) AS games, MAX(score) AS top_score FROM leaderboard GROUP BY mode ORDER BY top_score DESC'
+      );
+      assert.equal(grouped.error, undefined);
+      assert.equal(grouped.rowCount, 2);
+      assert.equal(grouped.rows[0].mode, 'adventure');
+      assert.equal(grouped.rows[0].top_score, 1800);
+
+      const advInitial = gridSqliteDb.getAdventureState();
+      assert.equal(advInitial.currentLevel, 1);
+      const advSaved = gridSqliteDb.saveAdventureProgress(3, 2, 1450);
+      assert.equal(advSaved.currentLevel, 3);
+      assert.equal(advSaved.bestLevelReached, 3);
+      assert.equal(advSaved.totalStars, 2);
+      assert.equal(advSaved.cumulativeScore, 1450);
+      assert.equal(gridSqliteDb.getAdventureState().currentLevel, 3);
 
       const blockedWrite = gridSqliteDb.runCustomReadQuery('DELETE FROM leaderboard');
       assert.ok(blockedWrite.error);
@@ -378,12 +401,14 @@ async function main() {
       assert.match(enText, /AD_ID/);
     });
 
-    await runTest('Static legal HTML pages, app-ads.txt & PLAY_STORE_COMPLIANCE.md exist with required content', () => {
+    await runTest('Static legal HTML pages, PWA manifest/SW, app-ads.txt & PLAY_STORE_COMPLIANCE.md exist with required content', () => {
       const privacyHtml = readText('public/privacy-policy.html');
       const kvkkHtml = readText('public/kvkk.html');
       const deletionHtml = readText('public/account-data-deletion.html');
       const appAdsTxt = readText('public/app-ads.txt');
       const complianceMd = readText('PLAY_STORE_COMPLIANCE.md');
+      const manifestRaw = readText('public/manifest.webmanifest');
+      const swJs = readText('public/sw.js');
 
       assert.match(privacyHtml, /Google AdMob/i);
       assert.match(privacyHtml, /AD_ID/);
@@ -395,6 +420,12 @@ async function main() {
       assert.match(appAdsTxt, /google\.com,\s*pub-[A-Za-z0-9]+,\s*DIRECT,\s*f08c47fec0942fa0/i);
       assert.match(complianceMd, /Data Safety/i);
       assert.match(complianceMd, /com\.griddash\.blockpuzzle/);
+
+      const manifest = JSON.parse(manifestRaw);
+      assert.equal(manifest.display, 'standalone');
+      assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 1);
+      assert.match(swJs, /caches\.open/);
+      assert.match(swJs, /griddash-pwa-v1/);
     });
 
     console.log('\n[5/5] TypeScript Check, Vite Production Build & dist/ Verification');
@@ -410,10 +441,11 @@ async function main() {
         });
       });
 
-      await runTest('npx vite build succeeds and generates dist/ legal + bundle assets', () => {
+      await runTest('npx vite build succeeds and generates dist/ legal + PWA + bundle assets', () => {
         const viteBin = path.join(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js');
         execFileSync(process.execPath, [viteBin, 'build'], {
           cwd: ROOT_DIR,
+          env: { ...process.env, NODE_ENV: 'production' },
           stdio: 'pipe',
         });
 
@@ -423,6 +455,8 @@ async function main() {
           'dist/kvkk.html',
           'dist/account-data-deletion.html',
           'dist/app-ads.txt',
+          'dist/manifest.webmanifest',
+          'dist/sw.js',
         ];
         for (const rel of requiredDistFiles) {
           const full = path.join(ROOT_DIR, rel);
