@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" fill="none" role="img" aria-label="Grid Dash — Küp Kilit 3D Logo">
+  <defs>
+    <linearGradient id="gd1-base" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ECEFF4" />
+      <stop offset="55%" stop-color="#DCE2EC" />
+      <stop offset="100%" stop-color="#C6CFDE" />
+    </linearGradient>
+    <linearGradient id="gd1-base-rim" x1="10" y1="10" x2="118" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.45" />
+    </linearGradient>
+  </defs>
+
+  <!-- Soft Warm Slate Studio Base -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#gd1-base)" stroke="url(#gd1-base-rim)" stroke-width="1.5" />
+
+  <!-- Grounded Isometric Cast Contact Shadow (Top-Left Key Light -> Bottom-Right) -->
+  <polygon
+    points="29,92 43,100 64,90 88,104 112,92 106,80 64,76 28,84"
+    fill="#1E293B"
+    fill-opacity="0.2"
+  />
+  <polygon
+    points="25,87 38,94 64,84 93,97 109,88 92,76 64,74 36,78"
+    fill="#0F172A"
+    fill-opacity="0.14"
+  />
+
+  <!-- 1. Cobalt Blue 3D Stepped L-Block (Back-Left Pillar + Front-Left Foot) -->
+  <!-- Top face (tall pillar, 100% lit) -->
+  <polygon points="50,35 64,43 50,51 36,43" fill="#6098FF" />
+  <!-- Top face (front-left step, 100% lit) -->
+  <polygon points="36,60 50,68 36,76 22,68" fill="#5B95FF" />
+  <!-- Left faces (78% mid-lit) -->
+  <polygon points="36,43 50,51 50,68 36,60" fill="#326CE5" />
+  <polygon points="22,68 36,76 36,93 22,85" fill="#2E67DF" />
+  <!-- Right unified stepped face (52% shadow) -->
+  <polygon points="64,43 64,77 36,93 36,76 50,68 50,51" fill="#1D439E" />
+  <!-- Studio ridge catchlights -->
+  <polyline points="36,43 50,51 64,43" stroke="#9EC2FF" stroke-width="0.9" stroke-opacity="0.85" />
+  <polyline points="22,68 36,76 50,68" stroke="#9EC2FF" stroke-width="0.9" stroke-opacity="0.75" />
+
+  <!-- 2. Matte Amber Gold 3D Stepped L-Block (Back-Right Pillar + Front-Right Foot) -->
+  <!-- Top face (tall pillar, 100% lit) -->
+  <polygon points="78,35 92,43 78,51 64,43" fill="#FFD15C" />
+  <!-- Top face (front-right step, 100% lit) -->
+  <polygon points="92,60 106,68 92,76 78,68" fill="#FFC947" />
+  <!-- Left unified stepped face (78% mid-lit) -->
+  <polygon points="64,43 78,51 78,68 92,76 92,93 64,77" fill="#E39D1E" />
+  <!-- Right faces (52% shadow) -->
+  <polygon points="92,43 92,60 78,68 78,51" fill="#A6690B" />
+  <polygon points="106,68 106,85 92,93 92,76" fill="#9E6309" />
+  <!-- Studio ridge catchlights -->
+  <polyline points="64,43 78,51 92,43" stroke="#FFEAAD" stroke-width="0.9" stroke-opacity="0.9" />
+  <polyline points="78,68 92,76 106,68" stroke="#FFEAAD" stroke-width="0.9" stroke-opacity="0.85" />
+
+  <!-- 3. Ivory Highlight Lock Cube (Front-Center Keystone) -->
+  <!-- Top face (100% lit) -->
+  <polygon points="64,60 78,68 64,76 50,68" fill="#FFFDF8" />
+  <!-- Left face (78% mid-lit) -->
+  <polygon points="50,68 64,76 64,93 50,85" fill="#E6DFD2" />
+  <!-- Right face (52% shadow) -->
+  <polygon points="78,68 78,85 64,93 64,76" fill="#BDB3A2" />
+  <!-- Crisp Ivory catchlight -->
+  <polyline points="50,68 64,76 78,68" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.95" />
+</svg>

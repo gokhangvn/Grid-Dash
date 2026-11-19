@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" fill="none" role="img" aria-label="Grid Dash — İzometrik Kule 3D Logo">
+  <defs>
+    <linearGradient id="gd3-bg" x1="10" y1="8" x2="118" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2733" />
+      <stop offset="100%" stop-color="#111720" />
+    </linearGradient>
+    <linearGradient id="gd3-rim" x1="10" y1="10" x2="118" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2E8F0" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.6" />
+    </linearGradient>
+  </defs>
+
+  <!-- Matte Architectural Slate Base -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#gd3-bg)" stroke="url(#gd3-rim)" stroke-width="1.5" />
+
+  <!-- Crisp Ground Orthographic Cast Shadow -->
+  <polygon points="30,87.6 64,107.2 74,111 108,92.6 98,87.6 64,68" fill="#060A0F" fill-opacity="0.48" />
+
+  <!-- 1. Cream Stone Architectural Spire (Back-Left, z=2.4) -->
+  <polygon points="64,21.0 81,30.8 64,40.6 47,30.8" fill="#FAF7F0" />
+  <polygon points="47,30.8 64,40.6 64,87.6 47,77.8" fill="#EAE2D3" />
+  <polygon points="81,30.8 81,77.8 64,87.6 64,40.6" fill="#C7BDA9" />
+  <polyline points="47,30.8 64,40.6 81,30.8" stroke="#FFFFFF" stroke-width="0.9" stroke-opacity="0.9" />
+
+  <!-- 2. Deep Teal Mid-High Tower (Back-Right, z=1.65) -->
+  <polygon points="81,45.5 98,55.3 81,65.1 64,55.3" fill="#22A3B4" />
+  <!-- Orthographic cast shadow from Cream Stone Spire onto Deep Teal roof -->
+  <polygon points="81,45.5 90,50.7 73,60.5 64,55.3" fill="#0B4F58" fill-opacity="0.52" />
+  <polygon points="64,55.3 81,65.1 81,97.4 64,87.6" fill="#147D8B" />
+  <polygon points="98,55.3 98,87.6 81,97.4 81,65.1" fill="#0B545E" />
+  <polyline points="64,55.3 81,65.1 98,55.3" stroke="#67E8F9" stroke-width="0.8" stroke-opacity="0.45" />
+
+  <!-- 3. Terracotta Stepped Front L-Block (Front-Left z=1.35 -> Front-Right z=0.75) -->
+  <!-- Upper step top face (Front-Left) -->
+  <polygon points="47,51.3 64,61.1 47,70.9 30,61.1" fill="#F27866" />
+  <!-- Upper step left face -->
+  <polygon points="30,61.1 47,70.9 47,97.4 30,87.6" fill="#E05A47" />
+  <!-- Upper step right riser above lower terrace -->
+  <polygon points="64,61.1 64,72.9 47,82.7 47,70.9" fill="#9E3122" />
+  <!-- Lower step top face (Front-Right) -->
+  <polygon points="64,72.9 81,82.7 64,92.5 47,82.7" fill="#EA6A57" />
+  <!-- Orthographic cast shadow from upper step onto lower terrace -->
+  <polygon points="64,72.9 72,77.5 55,87.3 47,82.7" fill="#8C281A" fill-opacity="0.45" />
+  <!-- Lower step left face -->
+  <polygon points="47,82.7 64,92.5 64,107.2 47,97.4" fill="#D4503D" />
+  <!-- Lower step right face -->
+  <polygon points="81,82.7 81,97.4 64,107.2 64,92.5" fill="#9E3122" />
+  <!-- Studio catchlights -->
+  <polyline points="30,61.1 47,70.9 64,61.1" stroke="#FDBAAD" stroke-width="0.9" stroke-opacity="0.8" />
+  <polyline points="47,82.7 64,92.5 81,82.7" stroke="#FDBAAD" stroke-width="0.9" stroke-opacity="0.7" />
+</svg>

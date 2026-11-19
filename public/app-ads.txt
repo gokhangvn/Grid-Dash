@@ -1,0 +1,5 @@
+# Grid Dash — Google AdMob app-ads.txt Verification File
+# Host at https://<your-developer-domain>/app-ads.txt
+# Run `npm run configure:release -- --admob-pub pub-YOUR_PUBLISHER_ID` before Google Play release.
+
+google.com, pub-3940256099942544, DIRECT, f08c47fec0942fa0

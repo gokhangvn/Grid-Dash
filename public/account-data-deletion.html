@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Veri Silme Yönergesi / Data Deletion — Grid Dash</title>
+    <meta
+      name="description"
+      content="Grid Dash — Blok Bulmaca için Google Play Console ve KVKK uyumlu anında yerel SQLite veri silme ve Reklam Kimliği (AD_ID) sıfırlama rehberi."
+    />
+    <style>
+      :root {
+        --bg: #070b14;
+        --surface: #0f172a;
+        --surface-alt: #162038;
+        --border: rgba(148, 163, 184, 0.22);
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --accent-soft: rgba(56, 189, 248, 0.14);
+        --rose: #fb7185;
+        --emerald: #34d399;
+        --amber: #fbbf24;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif;
+        background: radial-gradient(circle at top center, #2d1224 0%, var(--bg) 52%);
+        color: var(--text);
+        line-height: 1.72;
+        padding: 24px 16px 56px;
+      }
+      .container {
+        max-width: 860px;
+        margin: 0 auto;
+      }
+      .topbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 20px;
+        padding: 14px 18px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+      }
+      .brand {
+        font-weight: 800;
+        font-size: 1.05rem;
+        color: var(--text);
+        text-decoration: none;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      nav a {
+        color: var(--text);
+        text-decoration: none;
+        font-size: 0.875rem;
+        padding: 6px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.03);
+      }
+      nav a[aria-current='page'] {
+        background: var(--accent-soft);
+        border-color: var(--accent);
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .hero,
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px;
+        margin-bottom: 18px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(1.4rem, 2.5vw, 1.95rem);
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.9rem;
+        margin: 0;
+      }
+      h2 {
+        margin: 0 0 12px;
+        font-size: 1.2rem;
+        color: var(--accent);
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 8px;
+      }
+      ol,
+      ul {
+        padding-left: 22px;
+      }
+      li,
+      p {
+        color: #cbd5e1;
+        margin: 0 0 10px;
+      }
+      .step-box {
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        border-left: 4px solid var(--rose);
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin: 12px 0;
+      }
+      .step-box.green {
+        border-left-color: var(--emerald);
+      }
+      .placeholder {
+        color: var(--amber);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      footer {
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.85rem;
+        margin-top: 28px;
+      }
+      footer a {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header class="topbar">
+        <a class="brand" href="./index.html">Grid Dash — Blok Bulmaca</a>
+        <nav aria-label="Yasal Sayfalar">
+          <a href="./privacy-policy.html">Gizlilik Politikası</a>
+          <a href="./kvkk.html">KVKK &amp; Açık Rıza</a>
+          <a href="./account-data-deletion.html" aria-current="page">Veri Silme</a>
+        </nav>
+      </header>
+
+      <main>
+        <section class="hero">
+          <h1>Veri Silme Rehberi / Data Deletion Instructions</h1>
+          <p class="meta">
+            Google Play Console Data Deletion URL &middot; Grid Dash (<code>com.griddash.blockpuzzle</code>) &middot;
+            Sürüm 1.0.0
+          </p>
+        </section>
+
+        <section class="card" lang="tr">
+          <h2>Türkçe — Anında Uygulama İçi SQLite Veri Silme ve AdMob Kontrolü</h2>
+          <p>
+            Grid Dash hiçbir kullanıcı hesabı (kullanıcı adı/şifre/e-posta) oluşturmaz ve oyun verilerinizi geliştirici
+            sunucularında tutmaz. Cihazınızda saklanan tüm verileri aşağıdaki yöntemlerle anında silebilirsiniz:
+          </p>
+
+          <div class="step-box">
+            <strong>Yöntem 1: Uygulama İçi Anında Silme (Önerilen ve Anlık)</strong>
+            <ol>
+              <li>Grid Dash uygulamasını açın.</li>
+              <li>Sağ üstteki <strong>Ayarlar / KVKK &amp; Gizlilik</strong> simgesine dokunun.</li>
+              <li>
+                Sayfanın altındaki <strong>"Tüm Verilerimi Sil"</strong> (Android mobil uygulamada
+                <strong>"Tüm Yerel Verileri Sil"</strong>) düğmesine dokunun.
+              </li>
+              <li>
+                Bu işlem cihazınızdaki yerel SQLite veritabanındaki (<code>griddash.db</code> / tarayıcı yerel
+                deposu) tüm <code>leaderboard</code>, <code>telemetry</code>, <code>adventure_state</code> ve
+                <code>consent_records</code> tablolarını <strong>anında ve geri döndürülemez</strong> olarak siler.
+              </li>
+            </ol>
+          </div>
+
+          <div class="step-box green">
+            <strong>Yöntem 2: Reklam Kimliğini (AD_ID) Sıfırlama / Kişiselleştirmeyi Kapatma</strong>
+            <ul>
+              <li>
+                Uygulama içindeki KVKK / Açık Rıza ekranından <strong>"Kişiselleştirilmiş Reklam"</strong> onayını
+                kapatarak Google AdMob isteklerini anında kişiselleştirilmemiş moda geçirebilirsiniz.
+              </li>
+              <li>
+                Cihaz düzeyindeki Google Reklam Kimliğini tamamen silmek veya sıfırlamak için:
+                <em>Android Ayarlar &gt; Google &gt; Reklamlar &gt; "Reklam kimliğini sil"</em>.
+              </li>
+            </ul>
+          </div>
+
+          <p>
+            <strong>Yöntem 3: Uygulamayı Kaldırma:</strong> Grid Dash uygulamasını cihazınızdan kaldırmak tüm yerel
+            SQLite dosyalarını ve önbelleği otomatik olarak siler.
+          </p>
+          <p>
+            <strong>E-posta ile Başvuru (KVKK Madde 11):</strong> Ek bir veri silme veya bilgi talebiniz varsa
+            <a href="mailto:privacy@griddash.app">privacy@griddash.app</a> adresine "Grid Dash Veri Silme Talebi"
+            konusuyla e-posta gönderebilirsiniz (Talepler en geç 30 gün içinde yanıtlanır).
+          </p>
+        </section>
+
+        <section class="card" lang="en">
+          <h2>English — Instant In-App SQLite Data Wipe &amp; AdMob Reset</h2>
+          <p>
+            Grid Dash does not create user accounts or store gameplay data on external developer servers. You have full
+            control to delete all local data immediately:
+          </p>
+
+          <div class="step-box">
+            <strong>Option 1: Instant In-App Wipe (Immediate Deletion)</strong>
+            <ol>
+              <li>Open <strong>Grid Dash</strong>.</li>
+              <li>Open <strong>Settings / KVKK &amp; Privacy</strong>.</li>
+              <li>
+                Tap <strong>"Delete All My Data"</strong> (<em>"Tüm Verilerimi Sil"</em> /
+                <em>"Tüm Yerel Verileri Sil"</em>).
+              </li>
+              <li>
+                This immediately runs a local SQLite wipe across <code>leaderboard</code>, <code>telemetry</code>,
+                <code>adventure_state</code>, and <code>consent_records</code> tables on your device.
+              </li>
+            </ol>
+          </div>
+
+          <div class="step-box green">
+            <strong>Option 2: Google AdMob Advertising ID &amp; Personalization Control</strong>
+            <ul>
+              <li>
+                Disable <em>Personalized Ads</em> inside in-app Privacy Settings to immediately switch AdMob to
+                non-personalized ads (<code>requestNonPersonalizedAdsOnly: true</code>).
+              </li>
+              <li>
+                To delete or reset your device's Android Advertising ID:
+                <em>Android Settings &gt; Google &gt; Ads &gt; Delete advertising ID</em>.
+              </li>
+            </ul>
+          </div>
+
+          <p>
+            <strong>Option 3: Uninstall the App:</strong> Uninstalling Grid Dash permanently deletes all local SQLite
+            files (<code>griddash.db</code>) from your device.
+          </p>
+          <p>
+            <strong>Support Contact:</strong> For any additional privacy inquiries, contact
+            <a href="mailto:privacy@griddash.app">privacy@griddash.app</a> (responses provided within 30 days).
+          </p>
+        </section>
+      </main>
+
+      <footer>
+        &copy; 2026 Grid Dash &middot; <a href="./privacy-policy.html">Gizlilik Politikası</a> &middot;
+        <a href="./kvkk.html">KVKK &amp; Açık Rıza</a>
+      </footer>
+    </div>
+  </body>
+</html>

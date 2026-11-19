@@ -1,0 +1,210 @@
+name: Grid Dash CI/CD & Play Store Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      run_playstore_cd:
+        description: 'Run Android Play Store EAS build & Internal Track release (requires secrets)'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-and-legal-ci:
+    name: Web, Legal & Unit QA (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22', '24']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck (root)
+        run: npx tsc --noEmit
+
+      - name: Production Vite build
+        run: npx vite build
+
+      - name: Run unit, legal & AdMob verification suite
+        run: node tests/verifyGame.mjs
+
+      - name: Verify required Play Console legal & AdMob dist artifacts
+        run: |
+          set -euo pipefail
+          for f in \
+            dist/index.html \
+            dist/privacy-policy.html \
+            dist/kvkk.html \
+            dist/account-data-deletion.html \
+            dist/app-ads.txt; do
+            if [ ! -s "$f" ]; then
+              echo "::error::Missing or empty required dist artifact: $f"
+              exit 1
+            fi
+            ls -lh "$f"
+          done
+
+      - name: Upload dist artifact (Node 22)
+        if: matrix.node-version == '22'
+        uses: actions/upload-artifact@v4
+        with:
+          name: grid-dash-web-dist
+          path: dist/
+          retention-days: 14
+
+  release-gate:
+    name: Pre-Release Gate (scripts/release-check.mjs)
+    runs-on: ubuntu-latest
+    needs:
+      - web-and-legal-ci
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install mobile dependencies (for mobile TypeScript verification)
+        working-directory: mobile
+        run: npm ci
+
+      - name: Build web production bundle
+        run: npx vite build
+
+      - name: Run full release-check audit
+        run: node scripts/release-check.mjs
+
+  android-playstore-cd:
+    name: Android Play Store CD (.aab via EAS + Internal Track)
+    runs-on: ubuntu-latest
+    needs:
+      - web-and-legal-ci
+      - release-gate
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_dispatch' || inputs.run_playstore_cd == 'true')
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: TypeScript typecheck (mobile)
+        working-directory: mobile
+        run: npx tsc --noEmit
+
+      - name: Check deployment secrets availability
+        id: secrets_check
+        env:
+          HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+          HAS_PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        run: |
+          echo "has_expo_token=${HAS_EXPO_TOKEN}" >> "$GITHUB_OUTPUT"
+          echo "has_play_json=${HAS_PLAY_JSON}" >> "$GITHUB_OUTPUT"
+          if [ "${HAS_EXPO_TOKEN}" != "true" ]; then
+            echo "::notice::EXPO_TOKEN secret is not configured; skipping EAS production .aab build and Play Store submission."
+          fi
+          if [ "${HAS_PLAY_JSON}" != "true" ]; then
+            echo "::notice::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON secret is not configured; Play Console Internal Track submission will be skipped."
+          fi
+
+      - name: Setup Expo & EAS CLI
+        if: steps.secrets_check.outputs.has_expo_token == 'true'
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build signed Android App Bundle (.aab) via EAS
+        if: steps.secrets_check.outputs.has_expo_token == 'true'
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas build --platform android --profile production --non-interactive
+
+      - name: Prepare Google Play Service Account credentials
+        if: steps.secrets_check.outputs.has_expo_token == 'true' && steps.secrets_check.outputs.has_play_json == 'true'
+        working-directory: mobile
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" > .play-service-account.json
+          chmod 600 .play-service-account.json
+          node -e "
+            const fs = require('fs');
+            const cfg = JSON.parse(fs.readFileSync('eas.json', 'utf8'));
+            cfg.submit = cfg.submit || {};
+            cfg.submit.production = cfg.submit.production || {};
+            cfg.submit.production.android = {
+              track: 'internal',
+              releaseStatus: 'draft',
+              serviceAccountKeyPath: './.play-service-account.json',
+              ...(cfg.submit.production.android || {}),
+            };
+            if (!cfg.submit.production.android.serviceAccountKeyPath) {
+              cfg.submit.production.android.serviceAccountKeyPath = './.play-service-account.json';
+            }
+            if (!cfg.submit.production.android.track) {
+              cfg.submit.production.android.track = 'internal';
+            }
+            fs.writeFileSync('eas.json', JSON.stringify(cfg, null, 2) + '\n');
+          "
+
+      - name: Submit .aab to Google Play Console (Internal Track)
+        if: steps.secrets_check.outputs.has_expo_token == 'true' && steps.secrets_check.outputs.has_play_json == 'true'
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: eas submit --platform android --profile production --latest --non-interactive
+
+      - name: Cleanup temporary Google Play credentials
+        if: always()
+        working-directory: mobile
+        run: |
+          rm -f .play-service-account.json
+          git checkout -- eas.json || true
