@@ -16,6 +16,8 @@ mobile/.expo-shared/
 mobile/android/
 mobile/ios/
 *.jks
+keystore.properties
+*.keystore
 *.p8
 *.p12
 *.key

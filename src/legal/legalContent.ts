@@ -22,7 +22,7 @@ export const KVKK_AYDINLATMA_METNI: {
   sections: [
     {
       heading: '1. Veri Sorumlusu ve Uygulama Kapsamı',
-      body: 'Bu aydınlatma metni, 6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") Madde 10 uyarınca "Grid Dash — Blok Bulmaca" ("Uygulama") kullanıcılarını bilgilendirmek amacıyla hazırlanmıştır. Uygulama şu anda %100 ücretsiz olup yalnızca Google AdMob reklamları ile desteklenmektedir; aktif hiçbir ücretli abonelik veya üyelik planı bulunmamaktadır (ileride isteğe bağlı reklamsız/premium seçenek sunulması halinde ayrıca bilgilendirme yapılacaktır). Veri Sorumlusu: Grid Dash Interactive Studio | İletişim E-postası: privacy@griddash.app.'
+      body: 'Bu aydınlatma metni, 6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") Madde 10 uyarınca "Grid Dash — Blok Bulmaca" ("Uygulama") kullanıcılarını bilgilendirmek amacıyla hazırlanmıştır. Uygulama şu anda %100 ücretsiz olup yalnızca Google AdMob reklamları ile desteklenmektedir; aktif hiçbir ücretli abonelik veya üyelik planı bulunmamaktadır (ileride isteğe bağlı reklamsız/premium seçenek sunulması halinde ayrıca bilgilendirme yapılacaktır). Veri Sorumlusu: Dipwopie Teknoloji | İletişim E-postası: gvngokhan618@gmail.com.'
     },
     {
       heading: '2. İşlenen Kişisel Veriler ve Toplanmayan Bilgiler',
@@ -42,7 +42,7 @@ export const KVKK_AYDINLATMA_METNI: {
     },
     {
       heading: '6. KVKK Madde 11 Haklarınız ve Veri Silme Yöntemi',
-      body: 'KVKK Madde 11 uyarınca verilerinizin işlenip işlenmediğini öğrenme, bilgi talep etme, işlenme amacını öğrenme, yurt içi/yurt dışı aktarılan üçüncü kişileri bilme, düzeltilmesini veya silinmesini isteme haklarına sahipsiniz. (1) Uygulama içi Ayarlar / KVKK menüsündeki "Tüm Verilerimi Sil" (mobil sürümde "Tüm Yerel Verileri Sil") butonuna dokunarak cihazınızdaki tüm SQLite oyun, telemetri ve rıza kayıtlarını anında kalıcı olarak silebilirsiniz. (2) Reklam Kimliği (AD_ID) sıfırlama veya kişiselleştirilmiş reklamları cihaz genelinde kapatmak için Android Ayarlar > Google > Reklamlar > "Reklam kimliğini sil" veya "Reklam kimliğini sıfırla" adımlarını izleyebilirsiniz. (3) Her türlü talebiniz için privacy@griddash.app adresinden bize ulaşabilirsiniz.'
+      body: 'KVKK Madde 11 uyarınca verilerinizin işlenip işlenmediğini öğrenme, bilgi talep etme, işlenme amacını öğrenme, yurt içi/yurt dışı aktarılan üçüncü kişileri bilme, düzeltilmesini veya silinmesini isteme haklarına sahipsiniz. (1) Uygulama içi Ayarlar / KVKK menüsündeki "Tüm Verilerimi Sil" (mobil sürümde "Tüm Yerel Verileri Sil") butonuna dokunarak cihazınızdaki tüm SQLite oyun, telemetri ve rıza kayıtlarını anında kalıcı olarak silebilirsiniz. (2) Reklam Kimliği (AD_ID) sıfırlama veya kişiselleştirilmiş reklamları cihaz genelinde kapatmak için Android Ayarlar > Google > Reklamlar > "Reklam kimliğini sil" veya "Reklam kimliğini sıfırla" adımlarını izleyebilirsiniz. (3) Her türlü talebiniz için gvngokhan618@gmail.com adresinden bize ulaşabilirsiniz.'
     }
   ]
 };
@@ -123,7 +123,7 @@ export const GIZLILIK_POLITIKASI: {
     },
     {
       heading: '7. İletişim Bilgileri',
-      body: 'Gizlilik Politikası veya KVKK başvurularınız için iletişim adresi: privacy@griddash.app (Veri Sorumlusu: Grid Dash Interactive Studio).'
+      body: 'Gizlilik Politikası veya KVKK başvurularınız için iletişim adresi: gvngokhan618@gmail.com (Veri Sorumlusu: Dipwopie Teknoloji).'
     }
   ],
   enSections: [
@@ -153,7 +153,7 @@ export const GIZLILIK_POLITIKASI: {
     },
     {
       heading: '7. Contact Information',
-      body: 'For privacy questions or data requests, please contact Grid Dash Interactive Studio at privacy@griddash.app.'
+      body: 'For privacy questions or data requests, please contact Dipwopie Teknoloji at gvngokhan618@gmail.com.'
     }
   ]
 };

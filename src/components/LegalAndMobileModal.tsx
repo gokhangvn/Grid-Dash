@@ -208,13 +208,14 @@ export const LegalAndMobileModal: React.FC<LegalAndMobileModalProps> = ({
   useEffect(() => {
     if (open) {
       setActiveTab(initialTab);
+      setPrivacyLang(lang === 'tr' ? 'tr' : 'en');
       setKvkkChecked(consent?.kvkkAccepted ?? true);
       setTelemetryChecked(consent?.explicitConsentTelemetry ?? true);
       setPersonalizationChecked(consent?.explicitConsentPersonalization ?? false);
       setConsentMessage(null);
       setConfirmWipeStep(false);
     }
-  }, [open, initialTab, consent]);
+  }, [open, initialTab, consent, lang]);
 
   const refreshSqliteViews = () => {
     setAggregateStats(gridSqliteDb.getAggregateStats());
@@ -299,10 +300,6 @@ export const LegalAndMobileModal: React.FC<LegalAndMobileModalProps> = ({
     setSqlResult(res);
     setSqlLogs(gridSqliteDb.getSqlLogs().slice().reverse());
   };
-
-  const personalizedActive = Boolean(
-    consent?.kvkkAccepted && consent?.explicitConsentPersonalization
-  );
 
   const tabs: Array<{ id: ModalTab; label: string; icon: React.ReactNode }> = [
     { id: 'consent', label: t.tabConsent, icon: <ShieldCheck className="h-3.5 w-3.5" /> },

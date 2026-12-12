@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "772247387570",
+    "project_id": "grid-dash-7b371",
+    "storage_bucket": "grid-dash-7b371.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:772247387570:android:6097f91bbf512da2f238ab",
+        "android_client_info": {
+          "package_name": "com.griddash.blockpuzzle"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBmCS0QEbPTwyx0roITO2orjR4rW2dv9m8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

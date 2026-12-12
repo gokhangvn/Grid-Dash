@@ -10,6 +10,19 @@ import type {
 const STORAGE_KEY = 'griddash_sqlite_v1';
 export const ACTIVE_SESSION_KEY = 'griddash_active_session_v1';
 const MAX_SQL_LOGS = 200;
+const MAX_SQL_LENGTH = 1000;
+const MAX_LIKE_PATTERN_LENGTH = 256;
+const MAX_WHERE_PREDICATES = 24;
+const MAX_TELEMETRY_PAYLOAD_CHARS = 4096;
+
+const FORBIDDEN_IDENTIFIERS = new Set([
+  '__proto__',
+  'prototype',
+  'constructor',
+  'toString',
+  'valueOf',
+  'hasOwnProperty',
+]);
 
 interface TelemetryRow {
   id: number;
@@ -38,6 +51,152 @@ interface AdventureStateRow {
 
 type TableRow = LeaderboardRow | TelemetryRow | ConsentRow | AdventureStateRow;
 type TableName = 'leaderboard' | 'telemetry' | 'consent_records' | 'adventure_state';
+type QueryableTableName = TableName | 'sqlite_master';
+
+const TABLE_COLUMNS: Record<QueryableTableName, ReadonlySet<string>> = {
+  leaderboard: new Set([
+    'id',
+    'mode',
+    'score',
+    'max_combo',
+    'lines_cleared',
+    'level_reached',
+    'played_at',
+  ]),
+  telemetry: new Set(['id', 'event_type', 'payload', 'created_at']),
+  consent_records: new Set([
+    'id',
+    'kvkk_accepted',
+    'explicit_consent_telemetry',
+    'explicit_consent_personalization',
+    'consent_timestamp',
+    'policy_version',
+  ]),
+  adventure_state: new Set([
+    'id',
+    'current_level',
+    'best_level_reached',
+    'total_stars',
+    'cumulative_score',
+    'updated_at',
+  ]),
+  sqlite_master: new Set(['type', 'name', 'tbl_name', 'row_count']),
+};
+
+function safeFiniteInt(val: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(num)));
+}
+
+function normalizeMode(mode: unknown): GameMode {
+  return mode === 'adventure' ? 'adventure' : 'classic';
+}
+
+function getOwnCell(row: Record<string, unknown>, col: string): unknown {
+  return Object.prototype.hasOwnProperty.call(row, col) ? row[col] : undefined;
+}
+
+function isSafeIdentifier(name: string): boolean {
+  return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) && !FORBIDDEN_IDENTIFIERS.has(name);
+}
+
+/**
+ * Bounded iterative SQL LIKE matcher (case-insensitive, supports `%` and `_`).
+ * Avoids RegExp construction and catastrophic backtracking (ReDoS).
+ */
+function matchSqlLike(text: string, rawPattern: string): boolean {
+  let pattern = '';
+  for (let i = 0; i < rawPattern.length; i += 1) {
+    const ch = rawPattern[i];
+    if (ch === '%' && pattern.endsWith('%')) continue;
+    pattern += ch;
+  }
+
+  const s = text.toLowerCase();
+  const p = pattern.toLowerCase();
+  let si = 0;
+  let pi = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+
+  while (si < s.length) {
+    if (pi < p.length && (p[pi] === '_' || p[pi] === s[si])) {
+      si += 1;
+      pi += 1;
+    } else if (pi < p.length && p[pi] === '%') {
+      starIdx = pi;
+      matchIdx = si;
+      pi += 1;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx += 1;
+      si = matchIdx;
+    } else {
+      return false;
+    }
+  }
+
+  while (pi < p.length && p[pi] === '%') {
+    pi += 1;
+  }
+  return pi === p.length;
+}
+
+/**
+ * Checks whether SQL contains unquoted semicolons, SQL comments (`--`, `/*`),
+ * forbidden write/schema keywords, or unterminated string literals.
+ */
+function findUnsafeSqlToken(sql: string): string | null {
+  let quote: "'" | '"' | null = null;
+  let unquoted = '';
+
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i];
+    const next = sql[i + 1] ?? '';
+
+    if (quote) {
+      if (ch === quote) {
+        if (quote === "'" && next === "'") {
+          i += 1;
+          continue;
+        }
+        if (sql[i - 1] !== '\\') {
+          quote = null;
+        }
+      }
+      continue;
+    }
+
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      unquoted += ' ';
+      continue;
+    }
+
+    if (ch === ';') {
+      return 'Çoklu SQL deyimine (;) izin verilmez.';
+    }
+    if ((ch === '-' && next === '-') || (ch === '/' && next === '*') || (ch === '*' && next === '/')) {
+      return 'SQL yorum sözdizimine (--, /*) izin verilmez.';
+    }
+    unquoted += ch;
+  }
+
+  if (quote !== null) {
+    return 'Kapatılmamış SQL metin tırnağı algılandı.';
+  }
+
+  if (
+    /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|ATTACH|DETACH|PRAGMA|UNION|REPLACE|VACUUM|REINDEX|EXEC|LOAD_EXTENSION)\b/i.test(
+      unquoted
+    )
+  ) {
+    return 'Salt-okunur SELECT konsolunda yasaklı SQL anahtar sözcüğüne izin verilmez.';
+  }
+
+  return null;
+}
 
 interface PersistedSqliteSchema {
   tables: {
@@ -67,9 +226,9 @@ function nowMs(): number {
 
 function escapeSqlLiteral(val: unknown): string {
   if (val === null || val === undefined) return 'NULL';
-  if (typeof val === 'number') return String(val);
+  if (typeof val === 'number') return Number.isFinite(val) ? String(val) : 'NULL';
   if (typeof val === 'boolean') return val ? '1' : '0';
-  return `'${String(val).replace(/'/g, "''")}'`;
+  return `'${String(val).replace(/\0/g, '').replace(/'/g, "''")}'`;
 }
 
 function createEmptySchema(): PersistedSqliteSchema {
@@ -134,27 +293,126 @@ class GridSqliteDatabase {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<PersistedSqliteSchema>;
-      if (parsed && parsed.tables && parsed.sequences) {
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        parsed.tables &&
+        typeof parsed.tables === 'object' &&
+        parsed.sequences &&
+        typeof parsed.sequences === 'object'
+      ) {
+        const rawLeaderboard = Array.isArray(parsed.tables.leaderboard)
+          ? parsed.tables.leaderboard.slice(-1000)
+          : [];
+        const leaderboard: LeaderboardRow[] = [];
+        for (let i = 0; i < rawLeaderboard.length; i += 1) {
+          const item = rawLeaderboard[i] as unknown as Record<string, unknown>;
+          if (!item || typeof item !== 'object') continue;
+          leaderboard.push({
+            id: safeFiniteInt(item.id, 1, 1000000000, i + 1),
+            mode: normalizeMode(item.mode),
+            score: safeFiniteInt(item.score, 0, 100000000, 0),
+            max_combo: safeFiniteInt(item.max_combo, 0, 100000, 0),
+            lines_cleared: safeFiniteInt(item.lines_cleared, 0, 10000000, 0),
+            level_reached: safeFiniteInt(item.level_reached, 1, 9999, 1),
+            played_at:
+              typeof item.played_at === 'string' && item.played_at.trim()
+                ? item.played_at.slice(0, 64)
+                : nowIso(),
+          });
+        }
+
+        const rawTelemetry = Array.isArray(parsed.tables.telemetry)
+          ? parsed.tables.telemetry.slice(-250)
+          : [];
+        const telemetry: TelemetryRow[] = [];
+        for (let i = 0; i < rawTelemetry.length; i += 1) {
+          const item = rawTelemetry[i] as unknown as Record<string, unknown>;
+          if (!item || typeof item !== 'object') continue;
+          telemetry.push({
+            id: safeFiniteInt(item.id, 1, 1000000000, i + 1),
+            event_type:
+              typeof item.event_type === 'string' && item.event_type.trim()
+                ? item.event_type.slice(0, 64)
+                : 'unknown',
+            payload:
+              typeof item.payload === 'string'
+                ? item.payload.slice(0, MAX_TELEMETRY_PAYLOAD_CHARS)
+                : '{}',
+            created_at:
+              typeof item.created_at === 'string' && item.created_at.trim()
+                ? item.created_at.slice(0, 64)
+                : nowIso(),
+          });
+        }
+
+        const rawConsent = Array.isArray(parsed.tables.consent_records)
+          ? parsed.tables.consent_records.slice(-100)
+          : [];
+        const consentRecords: ConsentRow[] = [];
+        for (let i = 0; i < rawConsent.length; i += 1) {
+          const item = rawConsent[i] as unknown as Record<string, unknown>;
+          if (!item || typeof item !== 'object') continue;
+          consentRecords.push({
+            id: safeFiniteInt(item.id, 1, 1000000000, i + 1),
+            kvkk_accepted: item.kvkk_accepted ? 1 : 0,
+            explicit_consent_telemetry: item.explicit_consent_telemetry ? 1 : 0,
+            explicit_consent_personalization: item.explicit_consent_personalization ? 1 : 0,
+            consent_timestamp:
+              typeof item.consent_timestamp === 'string' && item.consent_timestamp.trim()
+                ? item.consent_timestamp.slice(0, 64)
+                : null,
+            policy_version:
+              typeof item.policy_version === 'string' && item.policy_version.trim()
+                ? item.policy_version.slice(0, 32)
+                : '1.0.0',
+          });
+        }
+
+        const rawAdventure = Array.isArray(parsed.tables.adventure_state)
+          ? parsed.tables.adventure_state.slice(-1)
+          : [];
+        const adventureState: AdventureStateRow[] = [];
+        for (const entry of rawAdventure) {
+          const item = entry as unknown as Record<string, unknown>;
+          if (!item || typeof item !== 'object') continue;
+          adventureState.push({
+            id: 1,
+            current_level: safeFiniteInt(item.current_level, 1, 9999, 1),
+            best_level_reached: safeFiniteInt(item.best_level_reached, 1, 9999, 1),
+            total_stars: safeFiniteInt(item.total_stars, 0, 1000000, 0),
+            cumulative_score: safeFiniteInt(item.cumulative_score, 0, 100000000, 0),
+            updated_at:
+              typeof item.updated_at === 'string' && item.updated_at.trim()
+                ? item.updated_at.slice(0, 64)
+                : nowIso(),
+          });
+        }
+
+        const maxId = (rows: Array<{ id: number }>) =>
+          rows.reduce((m, r) => (r.id > m ? r.id : m), 0);
+
         this.schema = {
           tables: {
-            leaderboard: Array.isArray(parsed.tables.leaderboard)
-              ? parsed.tables.leaderboard
-              : [],
-            telemetry: Array.isArray(parsed.tables.telemetry)
-              ? parsed.tables.telemetry
-              : [],
-            consent_records: Array.isArray(parsed.tables.consent_records)
-              ? parsed.tables.consent_records
-              : [],
-            adventure_state: Array.isArray(parsed.tables.adventure_state)
-              ? parsed.tables.adventure_state
-              : [],
+            leaderboard,
+            telemetry,
+            consent_records: consentRecords,
+            adventure_state: adventureState,
           },
           sequences: {
-            leaderboard: Number(parsed.sequences.leaderboard) || 0,
-            telemetry: Number(parsed.sequences.telemetry) || 0,
-            consent_records: Number(parsed.sequences.consent_records) || 0,
-            adventure_state: Number(parsed.sequences.adventure_state) || 0,
+            leaderboard: Math.max(
+              maxId(leaderboard),
+              safeFiniteInt(parsed.sequences.leaderboard, 0, 1000000000, 0)
+            ),
+            telemetry: Math.max(
+              maxId(telemetry),
+              safeFiniteInt(parsed.sequences.telemetry, 0, 1000000000, 0)
+            ),
+            consent_records: Math.max(
+              maxId(consentRecords),
+              safeFiniteInt(parsed.sequences.consent_records, 0, 1000000000, 0)
+            ),
+            adventure_state: adventureState.length > 0 ? 1 : 0,
           },
         };
       }
@@ -207,15 +465,18 @@ class GridSqliteDatabase {
     this.schema.sequences.leaderboard += 1;
     const row: LeaderboardRow = {
       id: this.schema.sequences.leaderboard,
-      mode,
-      score: Math.max(0, Math.floor(score)),
-      max_combo: Math.max(0, Math.floor(maxCombo)),
-      lines_cleared: Math.max(0, Math.floor(linesCleared)),
-      level_reached: Math.max(1, Math.floor(levelReached)),
+      mode: normalizeMode(mode),
+      score: safeFiniteInt(score, 0, 100000000, 0),
+      max_combo: safeFiniteInt(maxCombo, 0, 100000, 0),
+      lines_cleared: safeFiniteInt(linesCleared, 0, 10000000, 0),
+      level_reached: safeFiniteInt(levelReached, 1, 9999, 1),
       played_at: nowIso(),
     };
 
     this.schema.tables.leaderboard.push(row);
+    if (this.schema.tables.leaderboard.length > 1000) {
+      this.schema.tables.leaderboard = this.schema.tables.leaderboard.slice(-1000);
+    }
     this.persist();
 
     const sql = `INSERT INTO leaderboard (mode, score, max_combo, lines_cleared, level_reached, played_at) VALUES (${escapeSqlLiteral(
@@ -231,7 +492,7 @@ class GridSqliteDatabase {
   public getLeaderboard(limit = 10): LeaderboardRow[] {
     this.init();
     const t0 = nowMs();
-    const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+    const safeLimit = safeFiniteInt(limit, 1, 100, 10);
 
     const sorted = [...this.schema.tables.leaderboard]
       .sort((a, b) => {
@@ -249,15 +510,16 @@ class GridSqliteDatabase {
   public getHighScore(mode?: GameMode): number {
     this.init();
     const t0 = nowMs();
+    const safeMode = mode !== undefined ? normalizeMode(mode) : undefined;
 
-    const rows = mode
-      ? this.schema.tables.leaderboard.filter((r) => r.mode === mode)
+    const rows = safeMode
+      ? this.schema.tables.leaderboard.filter((r) => r.mode === safeMode)
       : this.schema.tables.leaderboard;
 
     const best = rows.reduce((max, r) => (r.score > max ? r.score : max), 0);
-    const sql = mode
+    const sql = safeMode
       ? `SELECT COALESCE(MAX(score), 0) AS high_score FROM leaderboard WHERE mode = ${escapeSqlLiteral(
-          mode
+          safeMode
         )};`
       : 'SELECT COALESCE(MAX(score), 0) AS high_score FROM leaderboard;';
 
@@ -377,10 +639,24 @@ class GridSqliteDatabase {
     const t0 = nowMs();
     this.schema.sequences.telemetry += 1;
 
-    const serializedPayload = JSON.stringify(payload ?? {});
+    const safeEventType = String(eventType || 'unknown')
+      .replace(/[\0\r\n]/g, '')
+      .trim()
+      .slice(0, 64) || 'unknown';
+    let serializedPayload = '{}';
+    try {
+      const rawJson = JSON.stringify(payload ?? {});
+      serializedPayload =
+        rawJson.length <= MAX_TELEMETRY_PAYLOAD_CHARS
+          ? rawJson
+          : JSON.stringify({ truncated: true, originalLength: rawJson.length });
+    } catch {
+      serializedPayload = '{}';
+    }
+
     const row: TelemetryRow = {
       id: this.schema.sequences.telemetry,
-      event_type: eventType,
+      event_type: safeEventType,
       payload: serializedPayload,
       created_at: nowIso(),
     };
@@ -440,12 +716,13 @@ class GridSqliteDatabase {
     const t0 = nowMs();
     const prev = this.getAdventureState();
 
-    const nextLevel = Math.max(1, Math.floor(currentLevel));
+    const nextLevel = safeFiniteInt(currentLevel, 1, 9999, prev.currentLevel);
     const bestLevel = Math.max(prev.bestLevelReached, nextLevel);
-    const totalStars = prev.totalStars + Math.max(0, Math.floor(starsIncrement));
+    const totalStars =
+      prev.totalStars + safeFiniteInt(starsIncrement, 0, 1000, 0);
     const nextCumulative =
       cumulativeScore !== undefined
-        ? Math.max(0, Math.floor(cumulativeScore))
+        ? safeFiniteInt(cumulativeScore, 0, 100000000, prev.cumulativeScore)
         : prev.cumulativeScore;
     const updatedAt = nowIso();
 
@@ -550,16 +827,32 @@ class GridSqliteDatabase {
   }
 
   private compileWhereClause(
-    whereClause: string
+    whereClause: string,
+    allowedCols: ReadonlySet<string>
   ): { error?: string; predicate?: (row: Record<string, unknown>) => boolean } {
     const orBranches = whereClause.split(/\s+OR\s+/i);
     const compiledOr: Array<Array<(row: Record<string, unknown>) => boolean>> = [];
+    let totalPredicates = 0;
+
+    const assertValidColumn = (field: string): string | null => {
+      if (!isSafeIdentifier(field) || !allowedCols.has(field)) {
+        return `Bilinmeyen veya izin verilmeyen WHERE sütunu: "${field}"`;
+      }
+      return null;
+    };
 
     for (const branch of orBranches) {
       const andPredicates = branch.split(/\s+AND\s+/i);
       const compiledAnd: Array<(row: Record<string, unknown>) => boolean> = [];
 
       for (const rawPred of andPredicates) {
+        totalPredicates += 1;
+        if (totalPredicates > MAX_WHERE_PREDICATES) {
+          return {
+            error: `WHERE koşulunda en fazla ${MAX_WHERE_PREDICATES} karşılaştırmaya izin verilir.`,
+          };
+        }
+
         const pred = rawPred.trim();
 
         const isNullMatch = pred.match(
@@ -567,9 +860,12 @@ class GridSqliteDatabase {
         );
         if (isNullMatch) {
           const [, field, notKw] = isNullMatch;
+          const colErr = assertValidColumn(field);
+          if (colErr) return { error: colErr };
           const negate = Boolean(notKw);
           compiledAnd.push((row) => {
-            const isNull = row[field] === null || row[field] === undefined;
+            const val = getOwnCell(row, field);
+            const isNull = val === null || val === undefined;
             return negate ? !isNull : isNull;
           });
           continue;
@@ -580,12 +876,14 @@ class GridSqliteDatabase {
         );
         if (inMatch) {
           const [, field, notKw, rawList] = inMatch;
+          const colErr = assertValidColumn(field);
+          if (colErr) return { error: colErr };
           const negate = Boolean(notKw);
-          const vals = this.splitTopLevelCommas(rawList).map((v) =>
-            v.trim().replace(/^['"]|['"]$/g, '')
-          );
+          const vals = this.splitTopLevelCommas(rawList)
+            .slice(0, 50)
+            .map((v) => v.trim().replace(/^['"]|['"]$/g, ''));
           compiledAnd.push((row) => {
-            const cell = row[field];
+            const cell = getOwnCell(row, field);
             if (cell === undefined || cell === null) return negate;
             const matched = vals.includes(String(cell));
             return negate ? !matched : matched;
@@ -598,13 +896,21 @@ class GridSqliteDatabase {
         );
         if (likeMatch) {
           const [, field, rawPattern] = likeMatch;
+          const colErr = assertValidColumn(field);
+          if (colErr) return { error: colErr };
           const cleanPattern = rawPattern.trim().replace(/^['"]|['"]$/g, '');
-          const escaped = cleanPattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const regexStr = `^${escaped.replace(/%/g, '.*').replace(/_/g, '.')}$`;
-          const re = new RegExp(regexStr, 'i');
+          if (cleanPattern.length > MAX_LIKE_PATTERN_LENGTH) {
+            return {
+              error: `LIKE deseni en fazla ${MAX_LIKE_PATTERN_LENGTH} karakter olabilir.`,
+            };
+          }
           compiledAnd.push((row) => {
-            const cell = row[field];
-            return cell !== undefined && cell !== null && re.test(String(cell));
+            const cell = getOwnCell(row, field);
+            return (
+              cell !== undefined &&
+              cell !== null &&
+              matchSqlLike(String(cell), cleanPattern)
+            );
           });
           continue;
         }
@@ -619,15 +925,17 @@ class GridSqliteDatabase {
           };
         }
         const [, field, op, rawValue] = cond;
+        const colErr = assertValidColumn(field);
+        if (colErr) return { error: colErr };
         const cleanVal = rawValue.trim().replace(/^['"]|['"]$/g, '');
         const numVal = Number(cleanVal);
 
         compiledAnd.push((row) => {
-          const cell = row[field];
+          const cell = getOwnCell(row, field);
           if (cell === undefined || cell === null) return false;
           const left = typeof cell === 'number' ? cell : String(cell);
           const right =
-            typeof cell === 'number' && !Number.isNaN(numVal) ? numVal : cleanVal;
+            typeof cell === 'number' && Number.isFinite(numVal) ? numVal : cleanVal;
           switch (op) {
             case '=':
               return left === right;
@@ -699,12 +1007,17 @@ class GridSqliteDatabase {
       aggValue =
         targetCol === '*'
           ? rows.length
-          : rows.filter((r) => r[targetCol] !== null && r[targetCol] !== undefined)
-              .length;
+          : rows.filter((r) => {
+              const v = getOwnCell(r, targetCol);
+              return v !== null && v !== undefined;
+            }).length;
     } else {
       const nums = rows
-        .map((r) => Number(r[targetCol]))
-        .filter((n) => !Number.isNaN(n));
+        .map((r) => {
+          const rawVal = getOwnCell(r, targetCol);
+          return rawVal === null || rawVal === undefined ? Number.NaN : Number(rawVal);
+        })
+        .filter((n) => Number.isFinite(n));
       if (nums.length === 0) {
         aggValue = fn === 'SUM' ? 0 : null;
       } else if (fn === 'MAX') {
@@ -729,6 +1042,27 @@ class GridSqliteDatabase {
   public runCustomReadQuery(sql: string): CustomQueryResult {
     this.init();
     const t0 = nowMs();
+
+    if (typeof sql !== 'string' || sql.length > MAX_SQL_LENGTH) {
+      return {
+        columns: [],
+        rows: [],
+        rowCount: 0,
+        durationMs: 0,
+        error: `SQL sorgusu en fazla ${MAX_SQL_LENGTH} karakter olabilir.`,
+      };
+    }
+
+    if (sql.includes('\0')) {
+      return {
+        columns: [],
+        rows: [],
+        rowCount: 0,
+        durationMs: 0,
+        error: 'Geçersiz karakter içeren SQL sorgusu reddedildi.',
+      };
+    }
+
     const trimmed = sql.trim().replace(/;+\s*$/, '');
 
     if (!trimmed) {
@@ -752,17 +1086,14 @@ class GridSqliteDatabase {
       };
     }
 
-    if (
-      /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|ATTACH|PRAGMA)\b/i.test(
-        trimmed
-      )
-    ) {
+    const safetyError = findUnsafeSqlToken(trimmed);
+    if (safetyError) {
       return {
         columns: [],
         rows: [],
         rowCount: 0,
         durationMs: 0,
-        error: 'Salt-okunur SELECT konsolunda veri değiştirme ifadelerine izin verilmez.',
+        error: safetyError,
       };
     }
 
@@ -793,7 +1124,9 @@ class GridSqliteDatabase {
     const tableName = rawTable.toLowerCase();
 
     let sourceRows: Record<string, unknown>[];
+    let allowedCols: ReadonlySet<string>;
     if (tableName === 'sqlite_master') {
+      allowedCols = TABLE_COLUMNS.sqlite_master;
       sourceRows = (
         [
           'leaderboard',
@@ -815,6 +1148,7 @@ class GridSqliteDatabase {
       tableName === 'consent_records' ||
       tableName === 'adventure_state'
     ) {
+      allowedCols = TABLE_COLUMNS[tableName];
       sourceRows = (this.schema.tables[tableName] as TableRow[]).map((row) => ({
         ...row,
       }));
@@ -828,30 +1162,75 @@ class GridSqliteDatabase {
       };
     }
 
-    let filtered = sourceRows;
-    if (whereClause) {
-      const compiled = this.compileWhereClause(whereClause);
-      if (compiled.error || !compiled.predicate) {
-        return {
-          columns: [],
-          rows: [],
-          rowCount: 0,
-          durationMs: 0,
-          error: compiled.error || 'Geçersiz WHERE koşulu.',
-        };
-      }
-      filtered = filtered.filter(compiled.predicate);
-    }
+    const failQuery = (errorMsg: string): CustomQueryResult => ({
+      columns: [],
+      rows: [],
+      rowCount: 0,
+      durationMs: 0,
+      error: errorMsg,
+    });
 
-    const selectItems =
-      selectClause.trim() === '*' ? [] : this.splitTopLevelCommas(selectClause);
+    const isSelectAll = selectClause.trim() === '*';
+    const selectItems = isSelectAll ? [] : this.splitTopLevelCommas(selectClause);
     const parsedSelect = selectItems.map((expr) => ({
       raw: expr,
       agg: this.parseAggregateExpression(expr),
     }));
+
+    for (const item of parsedSelect) {
+      if (item.agg) {
+        if (
+          item.agg.targetCol !== '*' &&
+          (!isSafeIdentifier(item.agg.targetCol) || !allowedCols.has(item.agg.targetCol))
+        ) {
+          return failQuery(`Bilinmeyen toplama sütunu: "${item.agg.targetCol}"`);
+        }
+        if (!isSafeIdentifier(item.agg.alias)) {
+          return failQuery(`Geçersiz sütun takma adı: "${item.agg.alias}"`);
+        }
+      } else {
+        const aliasMatch = item.raw.match(
+          /^([a-zA-Z_][a-zA-Z0-9_]*)(?:\s+AS\s+([a-zA-Z_][a-zA-Z0-9_]*))?$/i
+        );
+        if (!aliasMatch) {
+          return failQuery(`Geçersiz SELECT ifadesi: "${item.raw}"`);
+        }
+        const srcCol = aliasMatch[1];
+        const dstCol = aliasMatch[2] || srcCol;
+        if (!isSafeIdentifier(srcCol) || !allowedCols.has(srcCol)) {
+          return failQuery(`Bilinmeyen veya izin verilmeyen sütun: "${srcCol}"`);
+        }
+        if (!isSafeIdentifier(dstCol)) {
+          return failQuery(`Geçersiz sütun takma adı: "${dstCol}"`);
+        }
+      }
+    }
+
     const hasAggregates = parsedSelect.some((item) => item.agg !== null);
     const allAggregates =
       parsedSelect.length > 0 && parsedSelect.every((item) => item.agg !== null);
+
+    if (hasAggregates && !allAggregates && !groupClause) {
+      return failQuery(
+        'Toplama (COUNT/MAX/MIN/SUM/AVG) ile normal sütunları birlikte seçerken GROUP BY kullanılmalıdır.'
+      );
+    }
+
+    if (groupClause) {
+      const gCol = groupClause.trim();
+      if (!isSafeIdentifier(gCol) || !allowedCols.has(gCol)) {
+        return failQuery(`Bilinmeyen veya izin verilmeyen GROUP BY sütunu: "${gCol}"`);
+      }
+    }
+
+    let filtered = sourceRows;
+    if (whereClause) {
+      const compiled = this.compileWhereClause(whereClause, allowedCols);
+      if (compiled.error || !compiled.predicate) {
+        return failQuery(compiled.error || 'Geçersiz WHERE koşulu.');
+      }
+      filtered = filtered.filter(compiled.predicate);
+    }
 
     let workingRows = filtered;
     let columns: string[];
@@ -861,7 +1240,8 @@ class GridSqliteDatabase {
       const groupCol = groupClause.trim();
       const buckets = new Map<string, Record<string, unknown>[]>();
       for (const row of filtered) {
-        const key = String(row[groupCol] ?? '__NULL__');
+        const cellVal = getOwnCell(row, groupCol);
+        const key = String(cellVal ?? '__NULL__');
         const bucket = buckets.get(key);
         if (bucket) {
           bucket.push(row);
@@ -870,10 +1250,7 @@ class GridSqliteDatabase {
         }
       }
 
-      const items =
-        selectClause.trim() === '*'
-          ? [{ raw: groupCol, agg: null }]
-          : parsedSelect;
+      const items = isSelectAll ? [{ raw: groupCol, agg: null }] : parsedSelect;
 
       columns = [];
       const groupedRows: Record<string, unknown>[] = [];
@@ -895,7 +1272,7 @@ class GridSqliteDatabase {
             const colName = aliasMatch ? aliasMatch[1] : item.raw;
             const outName = aliasMatch?.[2] || colName;
             if (!columns.includes(outName)) columns.push(outName);
-            outRow[outName] = bucket[0]?.[colName] ?? null;
+            outRow[outName] = bucket[0] ? (getOwnCell(bucket[0], colName) ?? null) : null;
           }
         }
         groupedRows.push(outRow);
@@ -919,45 +1296,63 @@ class GridSqliteDatabase {
       workingRows = [outRow];
       preProjected = true;
     } else {
-      columns =
-        selectClause.trim() === '*'
-          ? workingRows.length > 0
-            ? Object.keys(workingRows[0])
-            : []
-          : selectItems.map((c) => {
-              const aliasMatch = c.match(
-                /^([a-zA-Z_][a-zA-Z0-9_]*)\s+AS\s+([a-zA-Z_][a-zA-Z0-9_]*)$/i
-              );
-              return aliasMatch ? aliasMatch[2] : c;
-            });
+      columns = isSelectAll
+        ? workingRows.length > 0
+          ? Object.keys(workingRows[0])
+          : Array.from(allowedCols)
+        : selectItems.map((c) => {
+            const aliasMatch = c.match(
+              /^([a-zA-Z_][a-zA-Z0-9_]*)\s+AS\s+([a-zA-Z_][a-zA-Z0-9_]*)$/i
+            );
+            return aliasMatch ? aliasMatch[2] : c;
+          });
     }
 
     if (orderClause) {
-      const firstOrder = orderClause.split(',')[0].trim();
-      const orderParts = firstOrder.split(/\s+/);
-      const sortField = orderParts[0];
-      const desc = /^DESC$/i.test(orderParts[1] || 'ASC');
+      const orderTerms = this.splitTopLevelCommas(orderClause);
+      const parsedOrder: Array<{ field: string; desc: boolean }> = [];
+      for (const term of orderTerms) {
+        const orderMatch = term.match(/^([a-zA-Z_][a-zA-Z0-9_]*)(?:\s+(ASC|DESC))?$/i);
+        if (!orderMatch) {
+          return failQuery(`Geçersiz ORDER BY ifadesi: "${term}"`);
+        }
+        const sortField = orderMatch[1];
+        const fieldAllowed = preProjected
+          ? columns.includes(sortField)
+          : allowedCols.has(sortField);
+        if (!isSafeIdentifier(sortField) || !fieldAllowed) {
+          return failQuery(`Bilinmeyen veya izin verilmeyen ORDER BY sütunu: "${sortField}"`);
+        }
+        parsedOrder.push({
+          field: sortField,
+          desc: /^DESC$/i.test(orderMatch[2] || 'ASC'),
+        });
+      }
+
       workingRows = [...workingRows].sort((a, b) => {
-        const av = a[sortField];
-        const bv = b[sortField];
-        if (av === bv) return 0;
-        if (av === null || av === undefined) return 1;
-        if (bv === null || bv === undefined) return -1;
-        const cmp =
-          typeof av === 'number' && typeof bv === 'number'
-            ? av - bv
-            : String(av).localeCompare(String(bv));
-        return desc ? -cmp : cmp;
+        for (const { field, desc } of parsedOrder) {
+          const av = getOwnCell(a, field);
+          const bv = getOwnCell(b, field);
+          if (av === bv) continue;
+          if (av === null || av === undefined) return 1;
+          if (bv === null || bv === undefined) return -1;
+          const cmp =
+            typeof av === 'number' && typeof bv === 'number'
+              ? av - bv
+              : String(av).localeCompare(String(bv));
+          if (cmp !== 0) return desc ? -cmp : cmp;
+        }
+        return 0;
       });
     }
 
     if (limitStr) {
-      const limit = Math.max(0, Number.parseInt(limitStr, 10));
+      const limit = safeFiniteInt(Number.parseInt(limitStr, 10), 0, 500, 100);
       workingRows = workingRows.slice(0, limit);
     }
 
     let projectedRows: Record<string, unknown>[];
-    if (preProjected || selectClause.trim() === '*') {
+    if (preProjected || isSelectAll) {
       projectedRows = workingRows;
     } else {
       projectedRows = workingRows.map((row) => {
@@ -968,7 +1363,7 @@ class GridSqliteDatabase {
           );
           const srcCol = aliasMatch ? aliasMatch[1] : rawCol;
           const dstCol = aliasMatch ? aliasMatch[2] : rawCol;
-          projected[dstCol] = row[srcCol] ?? null;
+          projected[dstCol] = getOwnCell(row, srcCol) ?? null;
         }
         return projected;
       });

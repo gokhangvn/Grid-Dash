@@ -173,7 +173,9 @@
               <li>
                 Bu işlem cihazınızdaki yerel SQLite veritabanındaki (<code>griddash.db</code> / tarayıcı yerel
                 deposu) tüm <code>leaderboard</code>, <code>telemetry</code>, <code>adventure_state</code> ve
-                <code>consent_records</code> tablolarını <strong>anında ve geri döndürülemez</strong> olarak siler.
+                <code>consent_records</code> tablolarını ve oturum açıksa Firebase Cloud Firestore (<code>users</code>,
+                <code>leaderboard</code>) ile Firebase Auth hesabınızı <strong>anında ve geri döndürülemez</strong>
+                olarak siler.
               </li>
             </ol>
           </div>
@@ -198,30 +200,31 @@
           </p>
           <p>
             <strong>E-posta ile Başvuru (KVKK Madde 11):</strong> Ek bir veri silme veya bilgi talebiniz varsa
-            <a href="mailto:privacy@griddash.app">privacy@griddash.app</a> adresine "Grid Dash Veri Silme Talebi"
+            <a href="mailto:gvngokhan618@gmail.com">gvngokhan618@gmail.com</a> adresine "Grid Dash Veri Silme Talebi"
             konusuyla e-posta gönderebilirsiniz (Talepler en geç 30 gün içinde yanıtlanır).
           </p>
         </section>
 
         <section class="card" lang="en">
-          <h2>English — Instant In-App SQLite Data Wipe &amp; AdMob Reset</h2>
+          <h2>English — Instant In-App SQLite &amp; Firebase Cloud Data Wipe</h2>
           <p>
-            Grid Dash does not create user accounts or store gameplay data on external developer servers. You have full
-            control to delete all local data immediately:
+            Grid Dash works fully offline by default and optionally syncs to Firebase Authentication &amp; Cloud
+            Firestore when you sign in. You have full control to delete all local and cloud data immediately:
           </p>
 
           <div class="step-box">
-            <strong>Option 1: Instant In-App Wipe (Immediate Deletion)</strong>
+            <strong>Option 1: Instant In-App Wipe (Immediate Local + Cloud Deletion)</strong>
             <ol>
               <li>Open <strong>Grid Dash</strong>.</li>
-              <li>Open <strong>Settings / KVKK &amp; Privacy</strong>.</li>
+              <li>Open <strong>Settings / KVKK &amp; Privacy</strong> or <strong>Profile</strong>.</li>
               <li>
                 Tap <strong>"Delete All My Data"</strong> (<em>"Tüm Verilerimi Sil"</em> /
                 <em>"Tüm Yerel Verileri Sil"</em>).
               </li>
               <li>
-                This immediately runs a local SQLite wipe across <code>leaderboard</code>, <code>telemetry</code>,
-                <code>adventure_state</code>, and <code>consent_records</code> tables on your device.
+                This immediately wipes local SQLite tables (<code>leaderboard</code>, <code>telemetry</code>,
+                <code>adventure_state</code>, <code>consent_records</code>) and permanently deletes any linked
+                Cloud Firestore profile/leaderboard records and Firebase Auth account.
               </li>
             </ol>
           </div>
@@ -246,7 +249,7 @@
           </p>
           <p>
             <strong>Support Contact:</strong> For any additional privacy inquiries, contact
-            <a href="mailto:privacy@griddash.app">privacy@griddash.app</a> (responses provided within 30 days).
+            <a href="mailto:gvngokhan618@gmail.com">gvngokhan618@gmail.com</a> (responses provided within 30 days).
           </p>
         </section>
       </main>

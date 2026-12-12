@@ -1,3 +1,9 @@
+import {
+  ADVENTURE_TITLES_LOCALIZED,
+  EXTRA_TRANSLATIONS,
+  type ExtraUiTranslations,
+} from './extraTranslations';
+
 export type AppLanguage =
   | 'tr'
   | 'en'
@@ -2135,7 +2141,7 @@ const TRANSLATIONS: Record<AppLanguage, UiTranslations> = {
     continueBtn: '🎬 متابعة',
     retryBtn: 'إعادة',
     levelCompleteShort: 'مكتمل!',
-    nextBtn: 'التالي →',
+    nextBtn: 'التالي ←',
     bomb: 'قنبلة',
     rotate: 'تدوير',
     refresh: 'تبديل',
@@ -2213,14 +2219,14 @@ const TRANSLATIONS: Record<AppLanguage, UiTranslations> = {
     presetUpdatedMsg: 'تم تحديث رمز الملف الشخصي.',
     resetDoneMsg: 'تمت إعادة تعيين جميع البيانات والملف.',
     topScoresTitle: 'أعلى النتائج',
-    viewAll: 'الكل →',
+    viewAll: 'الكل ←',
     noScoresYet: 'أكمل جولتك الأولى لعرض أعلى نتائجك هنا.',
     legalSectionTitle: 'النصوص القانونية والخصوصية',
     statusPending: 'بانتظار الموافقة',
     statusPersonalized: 'مخصصة',
     statusStandard: 'قياسية (NPA)',
     consentAdsBtn: 'الموافقة وتفضيلات الإعلانات',
-    editBtn: 'تعديل →',
+    editBtn: 'تعديل ←',
     kvkkBtn: 'إشعار حماية البيانات KVKK',
     privacyBtn: 'سياسة الخصوصية',
     pageBtn: 'صفحة',
@@ -2234,7 +2240,7 @@ const TRANSLATIONS: Record<AppLanguage, UiTranslations> = {
     offLabel: 'مكتوم',
     matchHistoryTitle: 'سجل المباريات والنتائج',
     matchHistoryDesc: 'استعرض جميع جولاتك السابقة وأرقامك القياسية',
-    historyBtn: 'السجل →',
+    historyBtn: 'السجل ←',
     resetDataTitle: 'إعادة تعيين جميع البيانات',
     resetDataConfirmTitle: 'هل أنت متأكد؟ اضغط مجدداً للتأكيد',
     resetDataDesc: 'يمسح لوحة النتائج ومستوى المغامرة والملف المحفوظ',
@@ -2293,7 +2299,7 @@ const TRANSLATIONS: Record<AppLanguage, UiTranslations> = {
     levelScoreLabel: 'نقاط المستوى',
     cumulativeScoreLabel: 'مجموع نقاط المغامرة',
     bombBonusUnlocked: '🎁 حصلت على +1 قنبلة إضافية للمستوى التالي!',
-    nextLevelBtn: 'المستوى التالي →',
+    nextLevelBtn: 'المستوى التالي ←',
     finishClassicBtn: 'العودة للوضع الكلاسيكي',
     rankBeginner: 'مبتدئ',
     rankStrategist: 'استراتيجي',
@@ -2487,9 +2493,22 @@ const TRANSLATIONS: Record<AppLanguage, UiTranslations> = {
   },
 };
 
-export function getUiTranslations(lang: string | undefined): UiTranslations {
-  if (isAppLanguage(lang)) {
-    return TRANSLATIONS[lang];
-  }
-  return TRANSLATIONS.tr;
+export type FullUiTranslations = UiTranslations & ExtraUiTranslations;
+
+export function isRtlLanguage(lang: string | undefined): boolean {
+  return lang === 'ar';
+}
+
+export function getAdventureLevelTitle(level: number, lang: AppLanguage): string {
+  const idx = (Math.max(1, Math.floor(level)) - 1) % 15;
+  const list = ADVENTURE_TITLES_LOCALIZED[lang] ?? ADVENTURE_TITLES_LOCALIZED.en;
+  return `${Math.max(1, Math.floor(level))}. ${list[idx]}`;
+}
+
+export function getUiTranslations(lang: string | undefined): FullUiTranslations {
+  const safeLang: AppLanguage = isAppLanguage(lang) ? lang : 'tr';
+  return {
+    ...TRANSLATIONS[safeLang],
+    ...EXTRA_TRANSLATIONS[safeLang],
+  };
 }

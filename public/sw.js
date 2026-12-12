@@ -57,12 +57,25 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .catch(() => {});
           }
           return response;
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match('/index.html'))
+          caches
+            .match(request)
+            .then((cached) => cached || caches.match('/index.html'))
+            .then(
+              (fallback) =>
+                fallback ||
+                new Response('Offline', {
+                  status: 503,
+                  statusText: 'Service Unavailable',
+                })
+            )
         )
     );
     return;
@@ -75,11 +88,21 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && (response.ok || response.type === 'opaque')) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .catch(() => {});
           }
           return response;
         })
-        .catch(() => cached);
+        .catch(
+          () =>
+            cached ||
+            new Response('Offline', {
+              status: 503,
+              statusText: 'Service Unavailable',
+            })
+        );
 
       return cached || networkFetch;
     })

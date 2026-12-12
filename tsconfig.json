@@ -13,6 +13,8 @@
     "jsx": "react-jsx",
     "allowJs": true,
     "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
     "types": ["vite/client"]
   },
   "include": ["src"]

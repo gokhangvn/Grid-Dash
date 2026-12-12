@@ -1,0 +1,269 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Grid Dash (8x8 Block Puzzle Game)
+// ===============================================================
+//
+// This security rules file assumes the following Firestore collections:
+//
+// 1. Collection: users
+//    Document ID: {userId} (must match authenticated Firebase Auth UID)
+//    Access: Owner-only read, create, update, delete (private user data; no PII leaked)
+//    Notes:
+//      - Client writes may use setDoc(..., { merge: true }); Firestore evaluates
+//        request.resource.data as the complete merged document.
+//      - No password field is permitted under any circumstance.
+//    Fields:
+//      - displayName: string (required, length 1..24, non-blank)
+//      - username: string (required, length 0..24)
+//      - avatarDataUrl: string | null (optional; if string, length <= 60000 and raster base64 data URL ^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$)
+//      - avatarPreset: string (required, length 1..8, non-blank)
+//      - language: string (required, enum: 'tr' | 'en' | 'de' | 'es' | 'fr' | 'it' | 'ru' | 'ko' | 'zh' | 'ja' | 'bg' | 'ar')
+//      - bestClassicScore: int (required, 0..100000000)
+//      - bestAdventureScore: int (required, 0..100000000)
+//      - totalGames: int (required, 0..10000000)
+//      - totalLinesCleared: int (required, 0..10000000)
+//      - highestCombo: int (required, 0..10000)
+//      - highestLevel: int (required, 1..999)
+//      - adventureCurrentLevel: int (required, 1..999)
+//      - adventureBestLevel: int (required, 1..999)
+//      - adventureTotalStars: int (required, 0..100000)
+//      - adventureCumulativeScore: int (required, 0..100000000)
+//      - updatedAt: timestamp | string (required; if string length 10..40)
+//      - createdAt: timestamp | string (required, immutable on update; if string length 10..40)
+//
+// 2. Collection: leaderboard
+//    Document ID: {entryId} (strictly '{uid}_{mode}', max 1 entry per user per mode)
+//    Access: Public read (non-PII arcade leaderboard), authenticated owner create/update/delete
+//    Fields:
+//      - uid: string (required, immutable on update, must equal request.auth.uid)
+//      - displayName: string (required, length 1..24, non-blank)
+//      - username: string (required, length 0..24)
+//      - avatarPreset: string (required, length 1..8, non-blank)
+//      - mode: string (required, immutable on update, enum: 'classic' | 'adventure')
+//      - score: int (required, 0..10000000)
+//      - maxCombo: int (required, 0..1000)
+//      - linesCleared: int (required, 0..100000)
+//      - levelReached: int (required, 1..999)
+//      - updatedAt: timestamp | string (required; if string length 10..40)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path-scoped user resource
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user owns the existing document via its uid field
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+
+    // Verify uid field matches the authenticated user on create/write
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Verify uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate that the resulting document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that the resulting document contains all required fields
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that immutable fields are not modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate bounded string type and length
+    function isValidString(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen;
+    }
+
+    // Validate bounded integer type and inclusive range
+    function isValidInt(value, minVal, maxVal) {
+      return value is int &&
+        value >= minVal &&
+        value <= maxVal;
+    }
+
+    // Validate Firestore timestamp or bounded ISO/date string (10..40 chars)
+    function isValidTimestampOrDateString(value) {
+      return value is timestamp ||
+        (value is string && value.size() >= 10 && value.size() <= 40);
+    }
+
+    // Validate optional avatarDataUrl (omitted, null, or safe raster image base64 data URL <= 60000 chars)
+    function isValidOptionalAvatarDataUrl(data) {
+      return !('avatarDataUrl' in data) ||
+        data.avatarDataUrl == null ||
+        (data.avatarDataUrl is string &&
+          data.avatarDataUrl.size() <= 60000 &&
+          data.avatarDataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    // ===============================================================
+    // Domain Validators (Invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      let allowedFields = [
+        'displayName',
+        'username',
+        'avatarDataUrl',
+        'avatarPreset',
+        'language',
+        'bestClassicScore',
+        'bestAdventureScore',
+        'totalGames',
+        'totalLinesCleared',
+        'highestCombo',
+        'highestLevel',
+        'adventureCurrentLevel',
+        'adventureBestLevel',
+        'adventureTotalStars',
+        'adventureCumulativeScore',
+        'updatedAt',
+        'createdAt'
+      ];
+      let requiredFields = [
+        'displayName',
+        'username',
+        'avatarPreset',
+        'language',
+        'bestClassicScore',
+        'bestAdventureScore',
+        'totalGames',
+        'totalLinesCleared',
+        'highestCombo',
+        'highestLevel',
+        'adventureCurrentLevel',
+        'adventureBestLevel',
+        'adventureTotalStars',
+        'adventureCumulativeScore',
+        'updatedAt',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        !('password' in data) &&
+        isValidString(data.displayName, 1, 24) &&
+        data.displayName.trim().size() >= 1 &&
+        isValidString(data.username, 0, 24) &&
+        isValidOptionalAvatarDataUrl(data) &&
+        isValidString(data.avatarPreset, 1, 8) &&
+        data.avatarPreset.trim().size() >= 1 &&
+        data.language is string &&
+        data.language in ['tr', 'en', 'de', 'es', 'fr', 'it', 'ru', 'ko', 'zh', 'ja', 'bg', 'ar'] &&
+        isValidInt(data.bestClassicScore, 0, 100000000) &&
+        isValidInt(data.bestAdventureScore, 0, 100000000) &&
+        isValidInt(data.adventureCumulativeScore, 0, 100000000) &&
+        isValidInt(data.totalGames, 0, 10000000) &&
+        isValidInt(data.totalLinesCleared, 0, 10000000) &&
+        isValidInt(data.highestCombo, 0, 10000) &&
+        isValidInt(data.adventureTotalStars, 0, 100000) &&
+        isValidInt(data.highestLevel, 1, 999) &&
+        isValidInt(data.adventureCurrentLevel, 1, 999) &&
+        isValidInt(data.adventureBestLevel, 1, 999) &&
+        isValidTimestampOrDateString(data.updatedAt) &&
+        isValidTimestampOrDateString(data.createdAt);
+    }
+
+    function isValidLeaderboardEntry(data, entryId) {
+      let allowedFields = [
+        'uid',
+        'displayName',
+        'username',
+        'avatarPreset',
+        'mode',
+        'score',
+        'maxCombo',
+        'linesCleared',
+        'levelReached',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        data.uid is string &&
+        data.uid == request.auth.uid &&
+        uidUnchanged() &&
+        isValidString(data.displayName, 1, 24) &&
+        data.displayName.trim().size() >= 1 &&
+        isValidString(data.username, 0, 24) &&
+        isValidString(data.avatarPreset, 1, 8) &&
+        data.avatarPreset.trim().size() >= 1 &&
+        data.mode is string &&
+        data.mode in ['classic', 'adventure'] &&
+        entryId == request.auth.uid + '_' + data.mode &&
+        isValidInt(data.score, 0, 10000000) &&
+        isValidInt(data.maxCombo, 0, 1000) &&
+        isValidInt(data.linesCleared, 0, 100000) &&
+        isValidInt(data.levelReached, 1, 999) &&
+        isValidTimestampOrDateString(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Private per-user profile and cloud progress (strictly owner-only)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidUserProfile(request.resource.data);
+      allow update: if isOwner(userId) &&
+        areImmutableFieldsUnchanged(['createdAt']) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        isValidUserProfile(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Public non-PII arcade leaderboard (1 entry per user per mode: '{uid}_{mode}')
+    match /leaderboard/{entryId} {
+      allow read: if true;
+      allow create: if isAuthenticated() &&
+        isValidLeaderboardEntry(request.resource.data, entryId);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['uid', 'mode']) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.mode == resource.data.mode &&
+        isValidLeaderboardEntry(request.resource.data, entryId);
+      allow delete: if isDocOwner();
+    }
+
+    // ===============================================================
+    // Default Deny — Explicitly reject all other collections & subcollections
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

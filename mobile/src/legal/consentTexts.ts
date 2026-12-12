@@ -1,6 +1,6 @@
 export const MOBILE_LEGAL_VERSION = '1.0.0';
 export const MOBILE_POLICY_UPDATED_AT = '2026-11-18';
-export const DEVELOPER_CONTACT_PLACEHOLDER = 'privacy@griddash.app (Grid Dash Interactive Studio)';
+export const DEVELOPER_CONTACT_PLACEHOLDER = 'gvngokhan618@gmail.com (Dipwopie Teknoloji)';
 
 export interface LegalSection {
   heading: string;

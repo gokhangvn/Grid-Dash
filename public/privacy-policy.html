@@ -198,8 +198,7 @@
             Sürüm: <strong>1.0.0</strong> &middot; Son Güncelleme / Updated: <strong>2026-11-18</strong>
           </p>
           <div class="badge-row">
-            <span class="badge">Yerel SQLite Oyun Kaydı</span>
-            <span class="badge">Hesap / Giriş Yok</span>
+            <span class="badge">Yerel SQLite + İsteğe Bağlı Firebase Sync</span>
             <span class="badge admob">Google AdMob Destekli (%100 Ücretsiz)</span>
             <span class="badge">Aktif Abonelik Yok</span>
           </div>
@@ -214,19 +213,23 @@
 
           <h3>1. Genel Bakış ve Ücretsiz / Aboneliksiz Model</h3>
           <p>
-            Grid Dash ("Uygulama"), kullanıcı hesabı veya oturum açma gerektirmeyen bir 8x8 blok bulmaca oyunudur.
-            Uygulama şu anda <strong>%100 ücretsizdir</strong> ve yalnızca <strong>Google AdMob</strong> reklamları
-            ile finanse edilmektedir. Uygulamada aktif hiçbir ücretli abonelik veya yinelenen üyelik planı
-            bulunmamaktadır (gelecek sürümlerde isteğe bağlı reklamsız/premium seçenek sunulabilir; sunulması halinde
-            satın alma öncesinde açıkça bildirilecektir).
+            Grid Dash ("Uygulama"), hesap açmadan çevrimdışı oynanabilen ve isteğe bağlı Firebase bulut senkronizasyonu
+            sunan bir 8x8 blok bulmaca oyunudur. Uygulama şu anda <strong>%100 ücretsizdir</strong> ve yalnızca
+            <strong>Google AdMob</strong> reklamları ile finanse edilmektedir. Uygulamada aktif hiçbir ücretli abonelik
+            veya yinelenen üyelik planı bulunmamaktadır (gelecek sürümlerde isteğe bağlı reklamsız/premium seçenek
+            sunulabilir; sunulması halinde satın alma öncesinde açıkça bildirilecektir).
           </p>
 
-          <h3>2. Cihaz İçi Yerel SQLite Depolama</h3>
+          <h3>2. Cihaz İçi Yerel SQLite ve İsteğe Bağlı Firebase Bulut Depolama</h3>
           <p>
             Oyun skorlarınız, en yüksek puanlarınız, kombo rekorlarınız, Macera Modu seviye ilerlemeniz, ses/titreşim
-            tercihleriniz ve KVKK açık rıza kayıtlarınız yalnızca kendi cihazınızda saklanır (Android sürümünde
+            tercihleriniz ve KVKK açık rıza kayıtlarınız varsayılan olarak kendi cihazınızda saklanır (Android sürümünde
             <code>expo-sqlite</code> tabanlı <code>griddash.db</code> veritabanında; web sürümünde tarayıcı yerel
-            depolaması üzerindeki SQLite motorunda). Oyun ilerleme verileriniz geliştirici sunucularına yüklenmez.
+            depolaması üzerindeki SQLite motorunda). İsteğe bağlı olarak Profil menüsünden
+            <strong>Firebase Authentication</strong> (e-posta/şifre veya misafir oturum) ile giriş yaparsanız profil
+            adınız, ilerlemeniz ve küresel liderlik tablosu skorlarınız Google <strong>Cloud Firestore</strong>
+            (<code>europe-west1</code>) üzerinde HTTPS/TLS ile senkronize edilir. Parolalar cihazda veya Firestore
+            içinde asla düz metin olarak saklanmaz.
           </p>
 
           <h3>3. Google AdMob Entegrasyonu, AD_ID ve Reklam Seçenekleri</h3>
@@ -270,17 +273,18 @@
 
           <h3>6. Veri Silme ve Kontrol Hakkı</h3>
           <p>
-            Uygulama içerisindeki KVKK / Gizlilik penceresinden veya Ayarlar menüsünden
+            Uygulama içerisindeki KVKK / Gizlilik penceresinden veya Profil menüsünden
             <strong>"Tüm Verilerimi Sil"</strong> (mobil sürümde <strong>"Tüm Yerel Verileri Sil"</strong>)
-            düğmesine basarak tüm yerel SQLite kayıtlarınızı anında silebilirsiniz. Reklam Kimliğini (AD_ID)
-            sıfırlamak için <em>Android Ayarlar &gt; Google &gt; Reklamlar</em> menüsünü kullanabilirsiniz. Ayrıntılı
-            adımlar için <a href="./account-data-deletion.html">Veri Silme Sayfasını</a> ziyaret ediniz.
+            düğmesine basarak tüm yerel SQLite kayıtlarınızı ve bağlıysa Cloud Firestore / Firebase Auth bulut
+            verilerinizi anında silebilirsiniz. Reklam Kimliğini (AD_ID) sıfırlamak için
+            <em>Android Ayarlar &gt; Google &gt; Reklamlar</em> menüsünü kullanabilirsiniz. Ayrıntılı adımlar için
+            <a href="./account-data-deletion.html">Veri Silme Sayfasını</a> ziyaret ediniz.
           </p>
 
           <h3>7. İletişim Bilgileri</h3>
           <div class="notice">
-            <strong>Veri Sorumlusu:</strong> Grid Dash Interactive Studio<br />
-            <strong>İletişim E-postası:</strong> <a href="mailto:privacy@griddash.app">privacy@griddash.app</a>
+            <strong>Veri Sorumlusu:</strong> Dipwopie Teknoloji<br />
+            <strong>İletişim E-postası:</strong> <a href="mailto:gvngokhan618@gmail.com">gvngokhan618@gmail.com</a>
           </div>
         </section>
 
@@ -289,19 +293,22 @@
 
           <h3>1. Overview &amp; Ad-Supported Free Model (No Active Subscriptions)</h3>
           <p>
-            Grid Dash ("the App") is an 8x8 block puzzle game that requires no account registration or login. The App
-            is currently <strong>100% free to play</strong> and is monetized exclusively through
-            <strong>Google AdMob</strong> advertisements. There are currently <strong>no active paid subscriptions</strong>
+            Grid Dash ("the App") is an 8x8 block puzzle game playable offline without an account, with optional
+            Firebase cloud sync. The App is currently <strong>100% free to play</strong> and is monetized exclusively
+            through <strong>Google AdMob</strong> advertisements. There are currently <strong>no active paid subscriptions</strong>
             or recurring memberships (optional ad-free or premium features may be introduced in future updates and
             would be clearly disclosed before any purchase).
           </p>
 
-          <h3>2. Offline Local SQLite Storage</h3>
+          <h3>2. Local SQLite Storage &amp; Optional Firebase Cloud Sync</h3>
           <p>
             Your game scores, high scores, combo streaks, Adventure Mode progress, sound/haptic preferences, and
-            consent records are stored strictly locally on your device (in an <code>expo-sqlite</code> database file
-            <code>griddash.db</code> on Android, or a local browser-backed SQLite store on Web). Gameplay progress is
-            never uploaded to developer-owned servers.
+            consent records are stored locally on your device (in an <code>expo-sqlite</code> database file
+            <code>griddash.db</code> on Android, or a local browser-backed SQLite store on Web). If you optionally
+            sign in via <strong>Firebase Authentication</strong> (email/password or guest session) in the Profile menu,
+            your display profile, level progress, and public arcade leaderboard scores are synced over HTTPS/TLS to
+            Google <strong>Cloud Firestore</strong> (<code>europe-west1</code>). Passwords are never stored locally or
+            in Firestore.
           </p>
 
           <h3>3. Google AdMob Integration, AD_ID &amp; Personalized vs. Non-Personalized Ads</h3>
@@ -343,17 +350,18 @@
 
           <h3>6. Data Deletion &amp; Advertising ID Controls</h3>
           <p>
-            You can immediately erase all locally stored SQLite scores, telemetry logs, and consent records anytime
-            using the <strong>"Delete All My Data"</strong> (<em>"Tüm Verilerimi Sil"</em>) button inside the Privacy
-            &amp; KVKK Settings dialog. To reset or delete your Android Advertising ID, open
+            You can immediately erase all locally stored SQLite scores, telemetry logs, consent records, and any
+            linked Firebase Auth / Cloud Firestore records anytime using the
+            <strong>"Delete All My Data"</strong> (<em>"Tüm Verilerimi Sil"</em>) button inside the Privacy &amp; KVKK
+            Settings dialog or Profile menu. To reset or delete your Android Advertising ID, open
             <em>Android Settings &gt; Google &gt; Ads</em>. See our
             <a href="./account-data-deletion.html">Data Deletion Instructions</a> for full details.
           </p>
 
           <h3>7. Contact Information</h3>
           <div class="notice">
-            <strong>Data Controller:</strong> Grid Dash Interactive Studio<br />
-            <strong>Contact Email:</strong> <a href="mailto:privacy@griddash.app">privacy@griddash.app</a>
+            <strong>Data Controller:</strong> Dipwopie Teknoloji<br />
+            <strong>Contact Email:</strong> <a href="mailto:gvngokhan618@gmail.com">gvngokhan618@gmail.com</a>
           </div>
         </section>
       </main>

@@ -1,38 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
-  BarChart3,
   Bomb,
-  Camera,
-  Check,
   Compass,
   Crown,
-  Database,
-  Edit3,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  FileText,
   Flame,
-  Globe,
   Infinity as InfinityIcon,
-  KeyRound,
-  Lock,
+  Layers,
   RefreshCw,
   RotateCcw,
   RotateCw,
-  ShieldAlert,
-  ShieldCheck,
-  Trash2,
-  Trophy,
-  Tv,
+  Undo2,
   User,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
 import type {
-  ActiveGameSession,
   AdMobRewardType,
   AggregateStats,
   ConsentPreferences,
@@ -48,6 +31,7 @@ import {
   applyBomb3x3,
   calculateOccupancyPct,
   canPlaceAnywhere,
+  cloneGrid,
   createAdventureGrid,
   createEmptyGrid,
   generateTray,
@@ -63,13 +47,29 @@ import {
   playPlaceSound,
   triggerHaptic,
 } from './engine/audioAndParticles.js';
-import { ACTIVE_SESSION_KEY, gridSqliteDb } from './db/sqliteDb';
+import { gridSqliteDb } from './db/sqliteDb';
 import { adMobService, MONETIZATION_CONFIG } from './services/adMobService';
+import {
+  deleteCloudUserData,
+  fetchGlobalLeaderboard,
+  fetchUserProfileFromCloud,
+  isFirebaseConfigured,
+  publishScoreToGlobalLeaderboard,
+  signInAsGuest,
+  signInWithEmail,
+  signOutFirebase,
+  signUpWithEmail,
+  subscribeAuthState,
+  syncUserProfileToCloud,
+  type FirebaseUserSummary,
+  type GlobalLeaderboardEntry,
+} from './services/firebaseService';
 import { mountLiveStatsWidget } from './vue-widget/LiveStatsWidget.js';
 import { GridDashLogo } from './components/LogoMarks';
 import {
-  LANGUAGE_OPTIONS,
+  getAdventureLevelTitle,
   getUiTranslations,
+  isRtlLanguage,
   loadSavedLanguage,
   persistLanguage,
   type AppLanguage,
@@ -83,9 +83,26 @@ import {
 import {
   AdMobSimulationDialog,
   LegalAndMobileModal,
-  NativeDialog,
   type ModalTab,
 } from './components/LegalAndMobileModal';
+import { TutorialDialog } from './components/TutorialDialog';
+import { AdventureLevelModal } from './components/AdventureLevelModal';
+import { GameResultModals } from './components/GameResultModals';
+import { ProfileModal } from './components/ProfileModal';
+import {
+  clearActiveSession,
+  clearPlayerAccount,
+  hasSeenTutorial,
+  loadActiveSession,
+  loadPlayerAccount,
+  loadSoundMuted,
+  markTutorialSeen,
+  resizeImageFileToDataUrl,
+  saveActiveSession,
+  savePlayerAccount,
+  saveSoundMuted,
+  type PlayerAccountProfile,
+} from './utils/storage';
 
 const INITIAL_POWERUPS: PowerUpCounts = {
   bomb: 2,
@@ -93,176 +110,38 @@ const INITIAL_POWERUPS: PowerUpCounts = {
   refresh: 2,
 };
 
-const PLAYER_ACCOUNT_KEY = 'griddash_player_account_v1';
-const AVATAR_PRESETS = ['👑', '🚀', '⚡', '🔥', '💎', '🎮'] as const;
+const MAX_UNDO_STEPS = 3;
 
-interface PlayerAccountProfile {
-  playerName: string;
-  username: string;
-  password: string;
-  avatarDataUrl: string | null;
-  avatarPreset: string;
-  updatedAt: string;
+interface UndoSnapshot {
+  grid: GridMatrix;
+  tray: TrayPiece[];
+  score: number;
+  combo: number;
+  maxCombo: number;
+  linesCleared: number;
+  totalLinesRun: number;
+  movesCount: number;
+  powerUps: PowerUpCounts;
 }
 
-function loadPlayerAccount(): PlayerAccountProfile {
-  const fallbackName =
-    typeof window !== 'undefined' && window.localStorage
-      ? window.localStorage.getItem('griddash_player_name') || 'Blok Ustası'
-      : 'Blok Ustası';
-
-  const fallback: PlayerAccountProfile = {
-    playerName: fallbackName,
-    username: '',
-    password: '',
-    avatarDataUrl: null,
-    avatarPreset: '👑',
-    updatedAt: new Date().toISOString(),
-  };
-
-  if (typeof window === 'undefined' || !window.localStorage) return fallback;
-  try {
-    const raw = window.localStorage.getItem(PLAYER_ACCOUNT_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<PlayerAccountProfile>;
-    return {
-      playerName:
-        typeof parsed.playerName === 'string' && parsed.playerName.trim()
-          ? parsed.playerName.trim().slice(0, 24)
-          : fallbackName,
-      username:
-        typeof parsed.username === 'string'
-          ? parsed.username.trim().replace(/^@+/, '').slice(0, 24)
-          : '',
-      password: typeof parsed.password === 'string' ? parsed.password.slice(0, 32) : '',
-      avatarDataUrl:
-        typeof parsed.avatarDataUrl === 'string' && parsed.avatarDataUrl.startsWith('data:image/')
-          ? parsed.avatarDataUrl
-          : null,
-      avatarPreset:
-        typeof parsed.avatarPreset === 'string' && parsed.avatarPreset.trim()
-          ? parsed.avatarPreset.trim().slice(0, 4)
-          : '👑',
-      updatedAt: parsed.updatedAt || new Date().toISOString(),
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-function savePlayerAccount(profile: PlayerAccountProfile): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.setItem(PLAYER_ACCOUNT_KEY, JSON.stringify(profile));
-    window.localStorage.setItem('griddash_player_name', profile.playerName);
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function clearPlayerAccount(): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.removeItem(PLAYER_ACCOUNT_KEY);
-    window.localStorage.removeItem('griddash_player_name');
-  } catch {
-    // Ignore storage failures
-  }
-}
-
-function resizeImageFileToDataUrl(file: File, maxSize = 160): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Görsel dosyası okunamadı.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Geçersiz görsel formatı.'));
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = maxSize;
-        canvas.height = maxSize;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Görsel işleme bağlamı oluşturulamadı.'));
-          return;
-        }
-        const side = Math.min(img.width, img.height);
-        const sx = Math.max(0, Math.floor((img.width - side) / 2));
-        const sy = Math.max(0, Math.floor((img.height - side) / 2));
-        ctx.clearRect(0, 0, maxSize, maxSize);
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, maxSize, maxSize);
-        resolve(canvas.toDataURL('image/jpeg', 0.84));
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-function loadActiveSession(): ActiveGameSession | null {
-  if (typeof window === 'undefined' || !window.localStorage) return null;
-  try {
-    const raw = window.localStorage.getItem(ACTIVE_SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ActiveGameSession>;
-    if (
-      !parsed ||
-      (parsed.mode !== 'classic' && parsed.mode !== 'adventure') ||
-      !Array.isArray(parsed.grid) ||
-      parsed.grid.length !== 8 ||
-      !Array.isArray(parsed.tray) ||
-      parsed.tray.length !== 3 ||
-      typeof parsed.movesCount !== 'number' ||
-      parsed.movesCount <= 0
-    ) {
-      return null;
-    }
-    return {
-      mode: parsed.mode,
-      level: Math.max(1, Number(parsed.level) || 1),
-      grid: parsed.grid,
-      tray: parsed.tray,
-      score: Math.max(0, Number(parsed.score) || 0),
-      adventureTotalScore: Math.max(0, Number(parsed.adventureTotalScore) || 0),
-      combo: Math.max(0, Number(parsed.combo) || 0),
-      maxCombo: Math.max(0, Number(parsed.maxCombo) || 0),
-      linesCleared: Math.max(0, Number(parsed.linesCleared) || 0),
-      totalLinesRun: Math.max(0, Number(parsed.totalLinesRun) || 0),
-      movesCount: parsed.movesCount,
-      powerUps: parsed.powerUps ?? { ...INITIAL_POWERUPS },
-      reviveUsedThisRun: Boolean(parsed.reviveUsedThisRun),
-      updatedAt: parsed.updatedAt || new Date().toISOString(),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function saveActiveSession(session: ActiveGameSession): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(session));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function clearActiveSession(): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.removeItem(ACTIVE_SESSION_KEY);
-  } catch {
-    // Ignore storage errors
-  }
+function cloneTrayPieces(items: TrayPiece[]): TrayPiece[] {
+  return items.map((p) => ({
+    ...p,
+    shape: {
+      ...p.shape,
+      matrix: p.shape.matrix.map((row) => [...row]),
+    },
+  }));
 }
 
 export function App(): React.ReactElement {
-  const { savedSession, savedAdventure, initialAccount } = useMemo(() => {
+  const { savedSession, savedAdventure, initialAccount, initialMuted } = useMemo(() => {
     gridSqliteDb.init();
     return {
       savedSession: loadActiveSession(),
       savedAdventure: gridSqliteDb.getAdventureState(),
       initialAccount: loadPlayerAccount(),
+      initialMuted: loadSoundMuted(),
     };
   }, []);
 
@@ -276,17 +155,17 @@ export function App(): React.ReactElement {
   const [modalTab, setModalTab] = useState<ModalTab>('consent');
   const [isOnboardingModal, setIsOnboardingModal] = useState<boolean>(false);
   const [profileSheetOpen, setProfileSheetOpen] = useState<boolean>(false);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(false);
+  const [levelSelectOpen, setLevelSelectOpen] = useState<boolean>(false);
+
   const [playerName, setPlayerName] = useState<string>(initialAccount.playerName);
   const [playerUsername, setPlayerUsername] = useState<string>(initialAccount.username);
-  const [playerPassword, setPlayerPassword] = useState<string>(initialAccount.password);
   const [playerAvatar, setPlayerAvatar] = useState<string | null>(initialAccount.avatarDataUrl);
   const [playerAvatarPreset, setPlayerAvatarPreset] = useState<string>(initialAccount.avatarPreset);
   const [editingName, setEditingName] = useState<boolean>(false);
   const [nameDraft, setNameDraft] = useState<string>(initialAccount.playerName);
   const [accountEditorOpen, setAccountEditorOpen] = useState<boolean>(false);
   const [usernameDraft, setUsernameDraft] = useState<string>(initialAccount.username);
-  const [passwordDraft, setPasswordDraft] = useState<string>(initialAccount.password);
-  const [showPassword, setShowPassword] = useState<boolean>(false);
   const [accountSavedNotice, setAccountSavedNotice] = useState<string | null>(null);
   const [confirmProfileReset, setConfirmProfileReset] = useState<boolean>(false);
   const [language, setLanguage] = useState<AppLanguage>(() => loadSavedLanguage());
@@ -295,6 +174,17 @@ export function App(): React.ReactElement {
   const [careerStats, setCareerStats] = useState<AggregateStats>(() =>
     gridSqliteDb.getAggregateStats()
   );
+  const [bestAdventureLevel, setBestAdventureLevel] = useState<number>(
+    savedAdventure.bestLevelReached
+  );
+
+  // Firebase Cloud Auth & Firestore state
+  const firebaseConfigured = isFirebaseConfigured();
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUserSummary | null>(null);
+  const [cloudBusy, setCloudBusy] = useState<boolean>(false);
+  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
+  const [globalLeaderboard, setGlobalLeaderboard] = useState<GlobalLeaderboardEntry[]>([]);
+  const [globalLeaderboardLoading, setGlobalLeaderboardLoading] = useState<boolean>(false);
 
   const [mode, setMode] = useState<GameMode>(initialMode);
   const [level, setLevel] = useState<number>(initialLevel);
@@ -329,10 +219,11 @@ export function App(): React.ReactElement {
   const [powerUps, setPowerUps] = useState<PowerUpCounts>(
     savedSession ? savedSession.powerUps : { ...INITIAL_POWERUPS }
   );
+  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
   const [bombModeActive, setBombModeActive] = useState<boolean>(false);
   const [rotateModeActive, setRotateModeActive] = useState<boolean>(false);
   const [selectedPieceUid, setSelectedPieceUid] = useState<string | null>(null);
-  const [muted, setMuted] = useState<boolean>(false);
+  const [muted, setMuted] = useState<boolean>(initialMuted);
 
   const [gameOver, setGameOver] = useState<boolean>(false);
   const [gameOverModalOpen, setGameOverModalOpen] = useState<boolean>(false);
@@ -347,14 +238,12 @@ export function App(): React.ReactElement {
     gridSqliteDb.getLeaderboard(5)
   );
 
-  // Visual effects state
   const [boardShakeKey, setBoardShakeKey] = useState<number>(0);
   const [lastPlacedKeys, setLastPlacedKeys] = useState<Set<string>>(new Set());
   const [clearingOverlays, setClearingOverlays] = useState<ClearingCellOverlay[]>([]);
   const [burstParticles, setBurstParticles] = useState<BoardBurstParticle[]>([]);
   const [floatingPopups, setFloatingPopups] = useState<FloatingComboPopup[]>([]);
 
-  // AdMob overlay dialog state (Rewarded & Interstitial)
   const [adModalState, setAdModalState] = useState<{
     open: boolean;
     mode: 'rewarded' | 'interstitial';
@@ -365,30 +254,37 @@ export function App(): React.ReactElement {
     mode: 'rewarded',
   });
 
-  const effectTimersRef = useRef<number[]>([]);
+  const effectTimersRef = useRef<Set<number>>(new Set());
 
   const scheduleCleanup = useCallback((fn: () => void, delayMs: number) => {
-    const id = window.setTimeout(fn, delayMs);
-    effectTimersRef.current.push(id);
+    const id = window.setTimeout(() => {
+      effectTimersRef.current.delete(id);
+      fn();
+    }, delayMs);
+    effectTimersRef.current.add(id);
   }, []);
 
   useEffect(() => {
+    const timers = effectTimersRef.current;
     return () => {
-      effectTimersRef.current.forEach((id) => window.clearTimeout(id));
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
     };
   }, []);
 
-  // Show first-launch KVKK & Açık Rıza onboarding modal if not yet accepted
+  // First-launch KVKK onboarding gate
   useEffect(() => {
     const currentConsent = gridSqliteDb.getConsent();
     if (!currentConsent?.kvkkAccepted) {
       setModalTab('consent');
       setIsOnboardingModal(true);
       setModalOpen(true);
+    } else if (!hasSeenTutorial()) {
+      setTutorialOpen(true);
     }
   }, []);
 
-  // Mount Vue 3 LiveStatsWidget on #vue-stats-mount
+  // Mount Vue 3 LiveStatsWidget on #vue-stats-mount (keeps mounted inside NativeDialog)
   useEffect(() => {
     const mounted = mountLiveStatsWidget('#vue-stats-mount');
     return () => {
@@ -396,9 +292,131 @@ export function App(): React.ReactElement {
     };
   }, []);
 
+  // Apply document language & RTL direction for Arabic
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language;
+      document.documentElement.dir = isRtlLanguage(language) ? 'rtl' : 'ltr';
+    }
+  }, [language]);
+
   const occupancyPct = useMemo(() => calculateOccupancyPct(grid), [grid]);
   const bannerStatus = adMobService.getBannerStatus(consent);
   const effectiveRunScore = mode === 'adventure' ? adventureTotalScore + score : score;
+
+  const refreshGlobalLeaderboard = useCallback(async () => {
+    if (!firebaseConfigured) return;
+    setGlobalLeaderboardLoading(true);
+    try {
+      const rows = await fetchGlobalLeaderboard(undefined, 10);
+      setGlobalLeaderboard(rows);
+    } catch {
+      // Keep previous list on transient offline error
+    } finally {
+      setGlobalLeaderboardLoading(false);
+    }
+  }, [firebaseConfigured]);
+
+  const syncAccountToCloud = useCallback(
+    async (
+      uid: string,
+      profileOverrides?: Partial<PlayerAccountProfile>,
+      langOverride?: AppLanguage
+    ) => {
+      if (!firebaseConfigured || !uid) return;
+      const profile: PlayerAccountProfile = {
+        playerName,
+        username: playerUsername,
+        avatarDataUrl: playerAvatar,
+        avatarPreset: playerAvatarPreset,
+        updatedAt: new Date().toISOString(),
+        ...profileOverrides,
+      };
+      const stats = gridSqliteDb.getAggregateStats();
+      const adv = gridSqliteDb.getAdventureState();
+      await syncUserProfileToCloud(uid, profile, stats, adv, langOverride || language);
+    },
+    [firebaseConfigured, language, playerAvatar, playerAvatarPreset, playerName, playerUsername]
+  );
+
+  const authSyncRef = useRef({
+    playerName,
+    playerUsername,
+    playerAvatar,
+    syncAccountToCloud,
+    refreshGlobalLeaderboard,
+  });
+  authSyncRef.current = {
+    playerName,
+    playerUsername,
+    playerAvatar,
+    syncAccountToCloud,
+    refreshGlobalLeaderboard,
+  };
+
+  // Subscribe to Firebase Auth changes once & hydrate cloud progress safely
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeAuthState((user) => {
+      if (!active) return;
+      setFirebaseUser(user);
+      if (!user) return;
+
+      void (async () => {
+        try {
+          const {
+            playerName: currentName,
+            playerUsername: currentUsername,
+            playerAvatar: currentAvatar,
+            syncAccountToCloud: syncNow,
+            refreshGlobalLeaderboard: refreshBoard,
+          } = authSyncRef.current;
+
+          const cloudProfile = await fetchUserProfileFromCloud(user.uid);
+          if (!active) return;
+
+          const overrides: Partial<PlayerAccountProfile> = {};
+          if (cloudProfile) {
+            if (cloudProfile.displayName && currentName === 'Blok Ustası') {
+              setPlayerName(cloudProfile.displayName);
+              setNameDraft(cloudProfile.displayName);
+              overrides.playerName = cloudProfile.displayName;
+            }
+            if (cloudProfile.username && !currentUsername) {
+              setPlayerUsername(cloudProfile.username);
+              setUsernameDraft(cloudProfile.username);
+              overrides.username = cloudProfile.username;
+            }
+            if (cloudProfile.avatarDataUrl && !currentAvatar) {
+              setPlayerAvatar(cloudProfile.avatarDataUrl);
+              overrides.avatarDataUrl = cloudProfile.avatarDataUrl;
+            }
+            const localAdv = gridSqliteDb.getAdventureState();
+            if (cloudProfile.adventureBestLevel > localAdv.bestLevelReached) {
+              const updatedAdv = gridSqliteDb.saveAdventureProgress(
+                Math.max(localAdv.currentLevel, cloudProfile.adventureCurrentLevel),
+                0,
+                Math.max(localAdv.cumulativeScore, cloudProfile.adventureCumulativeScore)
+              );
+              setBestAdventureLevel(
+                Math.max(updatedAdv.bestLevelReached, cloudProfile.adventureBestLevel)
+              );
+            }
+          }
+          await syncNow(user.uid, overrides);
+          if (active) {
+            await refreshBoard();
+          }
+        } catch {
+          // Non-fatal offline sync ignore
+        }
+      })();
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   // Broadcast live telemetry CustomEvent to Vue 3 widget
   useEffect(() => {
@@ -438,18 +456,6 @@ export function App(): React.ReactElement {
     adventureMeta.targetScore,
     language,
   ]);
-
-  useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = language;
-    }
-  }, [language]);
-
-  const handleChangeLanguage = useCallback((nextLang: AppLanguage) => {
-    setLanguage(nextLang);
-    persistLanguage(nextLang);
-    setAccountSavedNotice(null);
-  }, []);
 
   // Persist mid-game session so page refreshes resume cleanly
   useEffect(() => {
@@ -491,38 +497,55 @@ export function App(): React.ReactElement {
     tray,
   ]);
 
+  const handleToggleMuted = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      saveSoundMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeLanguage = useCallback((nextLang: AppLanguage) => {
+    setLanguage(nextLang);
+    persistLanguage(nextLang);
+    setAccountSavedNotice(null);
+  }, []);
+
   const refreshLeaderboardAndBest = useCallback((targetMode: GameMode) => {
     setHighScore(gridSqliteDb.getHighScore(targetMode));
     setLeaderboardTop(gridSqliteDb.getLeaderboard(5));
     setCareerStats(gridSqliteDb.getAggregateStats());
+    setBestAdventureLevel(gridSqliteDb.getAdventureState().bestLevelReached);
   }, []);
 
   const openProfileSheet = useCallback(() => {
     refreshLeaderboardAndBest(mode);
     setNameDraft(playerName);
     setUsernameDraft(playerUsername);
-    setPasswordDraft(playerPassword);
     setEditingName(false);
-    setShowPassword(false);
     setAccountSavedNotice(null);
+    setCloudNotice(null);
     setConfirmProfileReset(false);
     setProfileSheetOpen(true);
-  }, [mode, playerName, playerPassword, playerUsername, refreshLeaderboardAndBest]);
+    void refreshGlobalLeaderboard();
+  }, [mode, playerName, playerUsername, refreshGlobalLeaderboard, refreshLeaderboardAndBest]);
 
   const persistAccount = useCallback(
     (overrides: Partial<PlayerAccountProfile>) => {
       const nextProfile: PlayerAccountProfile = {
         playerName,
         username: playerUsername,
-        password: playerPassword,
         avatarDataUrl: playerAvatar,
         avatarPreset: playerAvatarPreset,
         updatedAt: new Date().toISOString(),
         ...overrides,
       };
       savePlayerAccount(nextProfile);
+      if (firebaseUser) {
+        void syncAccountToCloud(firebaseUser.uid, overrides).catch(() => {});
+      }
     },
-    [playerAvatar, playerAvatarPreset, playerName, playerPassword, playerUsername]
+    [firebaseUser, playerAvatar, playerAvatarPreset, playerName, playerUsername, syncAccountToCloud]
   );
 
   const handleSavePlayerName = useCallback(() => {
@@ -539,7 +562,7 @@ export function App(): React.ReactElement {
       e.target.value = '';
       if (!file) return;
       try {
-        const dataUrl = await resizeImageFileToDataUrl(file, 160);
+        const dataUrl = await resizeImageFileToDataUrl(file, 140);
         setPlayerAvatar(dataUrl);
         persistAccount({ avatarDataUrl: dataUrl });
         setAccountSavedNotice(t.photoUpdatedMsg);
@@ -569,29 +592,155 @@ export function App(): React.ReactElement {
   const handleSaveAccountDetails = useCallback(() => {
     const nextName = nameDraft.trim().slice(0, 24) || 'Blok Ustası';
     const nextUsername = usernameDraft.trim().replace(/^@+/, '').slice(0, 24);
-    const nextPassword = passwordDraft.slice(0, 32);
 
     setPlayerName(nextName);
     setNameDraft(nextName);
     setPlayerUsername(nextUsername);
     setUsernameDraft(nextUsername);
-    setPlayerPassword(nextPassword);
-    setPasswordDraft(nextPassword);
     setEditingName(false);
     setAccountEditorOpen(false);
     persistAccount({
       playerName: nextName,
       username: nextUsername,
-      password: nextPassword,
     });
     setAccountSavedNotice(t.accountSavedMsg);
-  }, [nameDraft, passwordDraft, persistAccount, t.accountSavedMsg, usernameDraft]);
+  }, [nameDraft, persistAccount, t.accountSavedMsg, usernameDraft]);
+
+  const handleCloudSignIn = useCallback(
+    async (email: string, password: string) => {
+      setCloudBusy(true);
+      setCloudNotice(null);
+      try {
+        const user = await signInWithEmail(email, password);
+        await syncAccountToCloud(user.uid);
+        await refreshGlobalLeaderboard();
+        setCloudNotice(t.cloudSyncedMsg);
+      } catch {
+        setCloudNotice(t.cloudAuthError);
+      } finally {
+        setCloudBusy(false);
+      }
+    },
+    [refreshGlobalLeaderboard, syncAccountToCloud, t.cloudAuthError, t.cloudSyncedMsg]
+  );
+
+  const handleCloudSignUp = useCallback(
+    async (email: string, password: string) => {
+      setCloudBusy(true);
+      setCloudNotice(null);
+      try {
+        const user = await signUpWithEmail(
+          email,
+          password,
+          playerName,
+          playerUsername,
+          playerAvatarPreset,
+          language
+        );
+        await syncAccountToCloud(user.uid);
+        await refreshGlobalLeaderboard();
+        setCloudNotice(t.cloudSyncedMsg);
+      } catch {
+        setCloudNotice(t.cloudAuthError);
+      } finally {
+        setCloudBusy(false);
+      }
+    },
+    [
+      language,
+      playerAvatarPreset,
+      playerName,
+      playerUsername,
+      refreshGlobalLeaderboard,
+      syncAccountToCloud,
+      t.cloudAuthError,
+      t.cloudSyncedMsg,
+    ]
+  );
+
+  const handleCloudGuestSignIn = useCallback(async () => {
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      const user = await signInAsGuest();
+      await syncAccountToCloud(user.uid);
+      await refreshGlobalLeaderboard();
+      setCloudNotice(t.cloudSyncedMsg);
+    } catch {
+      setCloudNotice(t.cloudAuthError);
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [refreshGlobalLeaderboard, syncAccountToCloud, t.cloudAuthError, t.cloudSyncedMsg]);
+
+  const handleCloudSignOut = useCallback(async () => {
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      await signOutFirebase();
+      setCloudNotice(t.cloudSignedOutMsg);
+    } catch {
+      setCloudNotice(t.cloudAuthError);
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [t.cloudAuthError, t.cloudSignedOutMsg]);
+
+  const handleCloudSyncNow = useCallback(async () => {
+    if (!firebaseUser) return;
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      await syncAccountToCloud(firebaseUser.uid);
+      await refreshGlobalLeaderboard();
+      setCloudNotice(t.cloudSyncedMsg);
+    } catch {
+      setCloudNotice(t.cloudAuthError);
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [firebaseUser, refreshGlobalLeaderboard, syncAccountToCloud, t.cloudAuthError, t.cloudSyncedMsg]);
 
   const openLegalModal = useCallback((tab: ModalTab) => {
     setIsOnboardingModal(false);
     setModalTab(tab);
     setModalOpen(true);
   }, []);
+
+  const pushUndoSnapshot = useCallback(() => {
+    const snap: UndoSnapshot = {
+      grid: cloneGrid(grid),
+      tray: cloneTrayPieces(tray),
+      score,
+      combo,
+      maxCombo,
+      linesCleared,
+      totalLinesRun,
+      movesCount,
+      powerUps: { ...powerUps },
+    };
+    setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_STEPS - 1)), snap]);
+  }, [combo, grid, linesCleared, maxCombo, movesCount, powerUps, score, totalLinesRun, tray]);
+
+  const handleUndo = useCallback(() => {
+    if (gameOver || levelWon || undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setGrid(last.grid);
+    setTray(last.tray);
+    setScore(last.score);
+    setCombo(last.combo);
+    setMaxCombo(last.maxCombo);
+    setLinesCleared(last.linesCleared);
+    setTotalLinesRun(last.totalLinesRun);
+    setMovesCount(last.movesCount);
+    setPowerUps(last.powerUps);
+    setBombModeActive(false);
+    setRotateModeActive(false);
+    setSelectedPieceUid(null);
+    playPickupSound(muted);
+    triggerHaptic(10);
+  }, [gameOver, levelWon, muted, undoStack]);
 
   const startFreshGame = useCallback(
     (
@@ -610,6 +759,7 @@ export function App(): React.ReactElement {
       }
 
       clearActiveSession();
+      setUndoStack([]);
       setMode(targetMode);
       setLevel(targetLevel);
       setGrid(nextGrid);
@@ -642,6 +792,10 @@ export function App(): React.ReactElement {
   );
 
   const resetLocalAppState = useCallback(() => {
+    const activeUid = firebaseUser?.uid;
+    if (activeUid) {
+      void deleteCloudUserData(activeUid).catch(() => {});
+    }
     clearActiveSession();
     clearPlayerAccount();
     setConsent(null);
@@ -649,17 +803,16 @@ export function App(): React.ReactElement {
     setNameDraft('Blok Ustası');
     setPlayerUsername('');
     setUsernameDraft('');
-    setPlayerPassword('');
-    setPasswordDraft('');
     setPlayerAvatar(null);
     setPlayerAvatarPreset('👑');
     setAccountEditorOpen(false);
     setConfirmProfileReset(false);
     setAdventureTotalScore(0);
     setLevel(1);
+    setBestAdventureLevel(1);
     setAdventureMeta(createAdventureGrid(1));
     startFreshGame('classic', 1, false, 0);
-  }, [startFreshGame]);
+  }, [firebaseUser?.uid, startFreshGame]);
 
   const handleInlineProfileReset = useCallback(() => {
     if (!confirmProfileReset) {
@@ -716,6 +869,21 @@ export function App(): React.ReactElement {
           linesCleared: currentTotalLines,
           occupancyPct: calculateOccupancyPct(finalGrid),
         });
+
+        if (firebaseUser) {
+          void publishScoreToGlobalLeaderboard(firebaseUser.uid, {
+            displayName: playerName,
+            username: playerUsername,
+            avatarPreset: playerAvatarPreset,
+            mode,
+            score: totalFinal,
+            maxCombo: currentMaxCombo,
+            linesCleared: currentTotalLines,
+            levelReached: level,
+          })
+            .then(() => syncAccountToCloud(firebaseUser.uid))
+            .catch(() => {});
+        }
       }
 
       adMobService.recordGameFinished();
@@ -731,7 +899,17 @@ export function App(): React.ReactElement {
 
       refreshLeaderboardAndBest(mode);
     },
-    [level, mode, muted, refreshLeaderboardAndBest]
+    [
+      firebaseUser,
+      level,
+      mode,
+      muted,
+      playerAvatarPreset,
+      playerName,
+      playerUsername,
+      refreshLeaderboardAndBest,
+      syncAccountToCloud,
+    ]
   );
 
   const spawnClearEffects = useCallback(
@@ -777,6 +955,8 @@ export function App(): React.ReactElement {
 
       const evalResult = placeAndEvaluate(grid, targetPiece.shape, row, col, combo);
       if (evalResult.pointsEarned === 0) return;
+
+      pushUndoSnapshot();
 
       const placedKeys = new Set<string>();
       for (let r = 0; r < targetPiece.shape.matrix.length; r += 1) {
@@ -900,9 +1080,14 @@ export function App(): React.ReactElement {
       mode,
       movesCount,
       muted,
+      pushUndoSnapshot,
       scheduleCleanup,
       score,
       spawnClearEffects,
+      t.allClearPopup,
+      t.comboWord,
+      t.linesSuffix,
+      t.ptsUnit,
       totalLinesRun,
       tray,
     ]
@@ -911,6 +1096,7 @@ export function App(): React.ReactElement {
   const handleApplyBomb = useCallback(
     (centerRow: number, centerCol: number) => {
       if (powerUps.bomb <= 0 || gameOver) return;
+      pushUndoSnapshot();
       const result = applyBomb3x3(grid, centerRow, centerCol);
       const bonus = result.clearedCount * 15;
       const nextScore = score + bonus;
@@ -967,8 +1153,11 @@ export function App(): React.ReactElement {
       mode,
       muted,
       powerUps.bomb,
+      pushUndoSnapshot,
       score,
       spawnClearEffects,
+      t.bombToast,
+      t.cellsSuffix,
     ]
   );
 
@@ -978,6 +1167,7 @@ export function App(): React.ReactElement {
       const target = tray.find((p) => p.uid === pieceUid && !p.used);
       if (!target) return;
 
+      pushUndoSnapshot();
       const rotatedMatrix = rotateShapeMatrix(target.shape.matrix);
       const nextTray = tray.map((p) =>
         p.uid === pieceUid
@@ -1010,6 +1200,7 @@ export function App(): React.ReactElement {
       maxCombo,
       muted,
       powerUps.rotate,
+      pushUndoSnapshot,
       score,
       totalLinesRun,
       tray,
@@ -1030,6 +1221,7 @@ export function App(): React.ReactElement {
       return;
     }
 
+    pushUndoSnapshot();
     const nextTray = generateTray(grid);
     setTray(nextTray);
     setPowerUps((prev) => ({ ...prev, refresh: Math.max(0, prev.refresh - 1) }));
@@ -1051,11 +1243,12 @@ export function App(): React.ReactElement {
     maxCombo,
     muted,
     powerUps.refresh,
+    pushUndoSnapshot,
     score,
     totalLinesRun,
   ]);
 
-  const handleBombButtonClick = () => {
+  const handleBombButtonClick = useCallback(() => {
     if (gameOver) return;
     if (powerUps.bomb <= 0) {
       setAdModalState({
@@ -1071,9 +1264,9 @@ export function App(): React.ReactElement {
     setRotateModeActive(false);
     setSelectedPieceUid(null);
     setBombModeActive((prev) => !prev);
-  };
+  }, [gameOver, powerUps.bomb]);
 
-  const handleRotateButtonClick = () => {
+  const handleRotateButtonClick = useCallback(() => {
     if (gameOver) return;
     if (powerUps.rotate <= 0) {
       setAdModalState({
@@ -1092,7 +1285,80 @@ export function App(): React.ReactElement {
     } else {
       setRotateModeActive((prev) => !prev);
     }
-  };
+  }, [gameOver, handleRotatePiece, powerUps.rotate, selectedPieceUid]);
+
+  // Desktop keyboard shortcuts (1-3, R, B, Z, M, Esc)
+  useEffect(() => {
+    const anyModalOpen =
+      profileSheetOpen ||
+      modalOpen ||
+      adModalState.open ||
+      gameOverModalOpen ||
+      levelCompleteOpen ||
+      tutorialOpen ||
+      levelSelectOpen;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (anyModalOpen) return;
+
+      if (e.key === '1' || e.key === '2' || e.key === '3') {
+        const piece = tray[Number(e.key) - 1];
+        if (piece && !piece.used && !gameOver) {
+          setBombModeActive(false);
+          setSelectedPieceUid((prev) => (prev === piece.uid ? null : piece.uid));
+          playPickupSound(muted);
+        }
+        return;
+      }
+
+      const lower = e.key.toLowerCase();
+      if (lower === 'r') {
+        e.preventDefault();
+        handleRotateButtonClick();
+      } else if (lower === 'b') {
+        e.preventDefault();
+        handleBombButtonClick();
+      } else if (lower === 'z') {
+        e.preventDefault();
+        handleUndo();
+      } else if (lower === 'm') {
+        e.preventDefault();
+        handleToggleMuted();
+      } else if (e.key === 'Escape') {
+        setBombModeActive(false);
+        setRotateModeActive(false);
+        setSelectedPieceUid(null);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    adModalState.open,
+    gameOver,
+    gameOverModalOpen,
+    handleBombButtonClick,
+    handleRotateButtonClick,
+    handleToggleMuted,
+    handleUndo,
+    levelCompleteOpen,
+    levelSelectOpen,
+    modalOpen,
+    muted,
+    profileSheetOpen,
+    tray,
+    tutorialOpen,
+  ]);
 
   const handleRewardedRevive = () => {
     if (reviveUsedThisRun) return;
@@ -1106,6 +1372,7 @@ export function App(): React.ReactElement {
         const revivedGrid = bombCenter2.nextGrid;
         const revivedTray = generateTray(revivedGrid);
 
+        setUndoStack([]);
         setGrid(revivedGrid);
         setTray(revivedTray);
         setReviveUsedThisRun(true);
@@ -1135,9 +1402,35 @@ export function App(): React.ReactElement {
       setPowerUps((prev) => ({ ...prev, bomb: prev.bomb + 1 }));
     }
 
-    gridSqliteDb.saveAdventureProgress(nextLvl, 1, accumulatedScore);
+    const updatedAdv = gridSqliteDb.saveAdventureProgress(nextLvl, 1, accumulatedScore);
+    setBestAdventureLevel(updatedAdv.bestLevelReached);
     gridSqliteDb.recordScore('adventure', accumulatedScore, maxCombo, totalLinesRun, level);
+
+    if (firebaseUser) {
+      void publishScoreToGlobalLeaderboard(firebaseUser.uid, {
+        displayName: playerName,
+        username: playerUsername,
+        avatarPreset: playerAvatarPreset,
+        mode: 'adventure',
+        score: accumulatedScore,
+        maxCombo,
+        linesCleared: totalLinesRun,
+        levelReached: level,
+      })
+        .then(() => syncAccountToCloud(firebaseUser.uid))
+        .catch(() => {});
+    }
+
     startFreshGame('adventure', nextLvl, true);
+  };
+
+  const handleSelectAdventureLevel = (targetLevel: number) => {
+    const safeLevel = Number.isFinite(targetLevel)
+      ? Math.max(1, Math.min(999, Math.floor(targetLevel)))
+      : 1;
+    const advState = gridSqliteDb.saveAdventureProgress(safeLevel, 0, adventureTotalScore);
+    setBestAdventureLevel(advState.bestLevelReached);
+    startFreshGame('adventure', safeLevel, false, adventureTotalScore);
   };
 
   const handleModeSwitch = (targetMode: GameMode) => {
@@ -1200,7 +1493,6 @@ export function App(): React.ReactElement {
         {/* Clean Single-Row Mobile Portrait Top Bar */}
         <header className="shrink-0 border-b border-indigo-200/10 bg-[#0b122b]/75 px-3.5 py-1.5 backdrop-blur-xl">
           <div className="flex items-center justify-between gap-2">
-            {/* Left: Isometric 3D Brand Logo + Compact Mode Switcher */}
             <div className="flex min-w-0 items-center gap-2">
               <GridDashLogo variant="3" className="h-7 w-7 shrink-0" />
               <div className="glass-pill flex items-center rounded-full p-0.5">
@@ -1231,11 +1523,22 @@ export function App(): React.ReactElement {
               </div>
             </div>
 
-            {/* Right: Circular Mobile Actions (Sound, Restart & Profile) */}
+            {/* Circular Header Actions: Undo, Sound, Restart, Profile */}
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setMuted((m) => !m)}
+                disabled={undoStack.length === 0 || gameOver || levelWon}
+                onClick={handleUndo}
+                aria-label={t.undoAria}
+                title={t.undoAria}
+                className="glass-pill flex h-8 w-8 items-center justify-center rounded-full text-slate-100 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <Undo2 className="h-3.5 w-3.5 text-cyan-300" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleMuted}
                 aria-label={muted ? t.soundOffAria : t.soundOnAria}
                 title={muted ? t.soundOffAria : t.soundOnAria}
                 className="glass-pill flex h-8 w-8 items-center justify-center rounded-full text-slate-200 transition hover:bg-white/10"
@@ -1280,7 +1583,7 @@ export function App(): React.ReactElement {
                 <span className="sr-only">{t.profileAria}</span>
                 {!consent?.kvkkAccepted && (
                   <span
-                    className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-[#0b122b]"
+                    className="absolute end-0.5 top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-[#0b122b]"
                     aria-hidden="true"
                   />
                 )}
@@ -1289,17 +1592,16 @@ export function App(): React.ReactElement {
           </div>
         </header>
 
-        {/* Unified Equal-Spacing Stage (Scoreboard · Board · Tray · Power-Ups · Banner) */}
+        {/* Unified Equal-Spacing Stage */}
         <div className="flex min-h-0 flex-1 flex-col items-center justify-evenly px-3.5 py-0">
           <main className="contents">
-            {/* Flush Floating Scoreboard */}
+            {/* Scoreboard */}
             <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-2">
-              {/* Left: High Score */}
               <div className="glass-arcade flex items-center gap-1.5 rounded-2xl px-2.5 py-1.5">
                 <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-400/15 text-amber-300">
                   <Crown className="h-3 w-3" />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 text-start">
                   <div className="text-[8px] font-semibold uppercase tracking-wider text-slate-300/80">
                     {t.record}
                   </div>
@@ -1309,7 +1611,6 @@ export function App(): React.ReactElement {
                 </div>
               </div>
 
-              {/* Center: Focal Score */}
               <div className="flex flex-col items-center px-1 text-center">
                 <span className="text-[8px] font-bold uppercase tracking-widest text-cyan-300/90">
                   {mode === 'adventure' ? `${t.levelPrefix} ${level}` : t.score}
@@ -1319,15 +1620,16 @@ export function App(): React.ReactElement {
                 </span>
               </div>
 
-              {/* Right: Combo & Lines */}
-              <div className="glass-arcade flex items-center justify-end gap-1.5 rounded-2xl px-2.5 py-1.5 text-right">
+              <div className="glass-arcade flex items-center justify-end gap-1.5 rounded-2xl px-2.5 py-1.5 text-end">
                 <div className="min-w-0">
                   <div className="text-[8px] font-semibold uppercase tracking-wider text-slate-300/80">
                     {t.combo}
                   </div>
                   <div className="font-display tabular-nums flex items-baseline justify-end gap-1 text-xs font-extrabold text-cyan-300 sm:text-sm">
                     <span>x{Math.max(1, combo)}</span>
-                    <span className="text-[9px] font-semibold text-slate-300/75">· {linesCleared}</span>
+                    <span className="text-[9px] font-semibold text-slate-300/75">
+                      · {linesCleared}
+                    </span>
                   </div>
                 </div>
                 <div
@@ -1342,16 +1644,26 @@ export function App(): React.ReactElement {
               </div>
             </div>
 
-            {/* Adventure Level Objective Strip */}
+            {/* Adventure Level Objective Strip + Level Map Trigger */}
             {mode === 'adventure' && (
               <div className="glass-arcade w-full rounded-2xl border-violet-400/25 px-3 py-1">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="font-display font-bold text-violet-200">
-                    {t.levelPrefix} {level}
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="font-display truncate font-bold text-violet-200">
+                    {getAdventureLevelTitle(level, language)}
                   </span>
-                  <span className="tabular-nums text-[9px] font-semibold text-slate-200">
-                    {t.totalLabel}: {adventureTotalScore + score}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="tabular-nums text-[9px] font-semibold text-slate-200">
+                      {t.totalLabel}: {adventureTotalScore + score}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLevelSelectOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-full bg-violet-500/25 px-2 py-0.5 text-[9px] font-bold text-violet-100 ring-1 ring-violet-400/35 transition hover:bg-violet-500/40"
+                    >
+                      <Layers className="h-2.5 w-2.5" />
+                      {t.selectLevelBtn}
+                    </button>
+                  </div>
                 </div>
                 <div className="mt-1 grid grid-cols-2 gap-2.5 text-[9px]">
                   <div>
@@ -1386,11 +1698,12 @@ export function App(): React.ReactElement {
               </div>
             )}
 
-            {/* Inline Recovery Banners when user dismisses Game Over / Level Won modal */}
+            {/* Inline Recovery Banners */}
             {gameOver && !gameOverModalOpen && (
               <div className="glass-arcade flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-rose-400/35 bg-rose-500/15 px-3 py-1 text-[11px] text-rose-100">
                 <span className="font-semibold">
-                  {t.noMovesLeft} · <strong className="tabular-nums text-white">{effectiveRunScore}</strong>
+                  {t.noMovesLeft} ·{' '}
+                  <strong className="tabular-nums text-white">{effectiveRunScore}</strong>
                 </span>
                 <div className="flex items-center gap-1.5">
                   {!reviveUsedThisRun && MONETIZATION_CONFIG.rewardedEnabled && (
@@ -1421,7 +1734,9 @@ export function App(): React.ReactElement {
 
             {levelWon && !levelCompleteOpen && (
               <div className="glass-arcade flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-[11px] text-emerald-100">
-                <span className="font-semibold">{t.levelPrefix} {level} {t.levelCompleteShort}</span>
+                <span className="font-semibold">
+                  {t.levelPrefix} {level} {t.levelCompleteShort}
+                </span>
                 <button
                   type="button"
                   onClick={handleAdvanceAdventureLevel}
@@ -1432,7 +1747,7 @@ export function App(): React.ReactElement {
               </div>
             )}
 
-            {/* Commanding 8x8 Board & Unified 3-Piece Tray (direct flex siblings via contents) */}
+            {/* 8x8 Board & 3-Piece Tray */}
             <GameBoard
               grid={grid}
               tray={tray}
@@ -1456,7 +1771,7 @@ export function App(): React.ReactElement {
               lang={language}
             />
 
-            {/* Equal-Aligned Thumb-Zone Power-Up Buttons */}
+            {/* Power-Up Buttons */}
             <div className="grid w-full grid-cols-3 gap-2">
               <button
                 type="button"
@@ -1534,11 +1849,11 @@ export function App(): React.ReactElement {
             </div>
           </main>
 
-          {/* Clean Adaptive Bottom Google AdMob Banner Slot (shares exact uniform vertical spacing) */}
+          {/* Bottom Google AdMob Banner Slot */}
           {bannerStatus.enabled && (
             <footer className="w-full shrink-0">
               <div className="glass-pill flex min-h-[52px] w-full items-center justify-between gap-2.5 rounded-2xl border-cyan-300/20 bg-slate-950/60 px-3.5 py-2 sm:min-h-[54px]">
-                <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5 text-start">
                   <span className="shrink-0 rounded-md bg-amber-400/20 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-amber-300">
                     {t.adBadge}
                   </span>
@@ -1546,9 +1861,7 @@ export function App(): React.ReactElement {
                     <div className="truncate text-[11px] font-semibold text-slate-200">
                       {t.adBannerTitle}
                     </div>
-                    <div className="truncate text-[10px] text-slate-400">
-                      {t.adBannerSub}
-                    </div>
+                    <div className="truncate text-[10px] text-slate-400">{t.adBannerSub}</div>
                   </div>
                 </div>
                 <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400">
@@ -1560,638 +1873,79 @@ export function App(): React.ReactElement {
         </div>
       </div>
 
-      {/* Unified Player Profile Modal Page (Photo Frame, Username/Password, 12 Languages, Stats, Leaderboard & Settings) */}
-      <NativeDialog
+      {/* Modular Profile, Firebase Auth/Leaderboard, 12-Language & Settings Modal */}
+      <ProfileModal
         open={profileSheetOpen}
         onClose={() => setProfileSheetOpen(false)}
-        ariaLabel={t.profileModalTitle}
-        className="max-w-md rounded-[32px]"
-      >
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-cyan-400/15 text-cyan-300 ring-1 ring-cyan-400/30">
-              <User className="h-3.5 w-3.5" />
-            </span>
-            <h2 className="font-display text-sm font-bold text-white">{t.profileModalTitle}</h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-1 text-[10px] font-bold text-cyan-300 ring-1 ring-white/10">
-              <Globe className="h-3 w-3" />
-              {LANGUAGE_OPTIONS.find((opt) => opt.code === language)?.flag}{' '}
-              {LANGUAGE_OPTIONS.find((opt) => opt.code === language)?.short}
-            </span>
-            <button
-              type="button"
-              onClick={() => setProfileSheetOpen(false)}
-              aria-label={t.closeAria}
-              className="rounded-full bg-white/[0.05] p-1.5 text-slate-300 transition hover:bg-white/15 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+        t={t}
+        language={language}
+        onChangeLanguage={handleChangeLanguage}
+        playerName={playerName}
+        playerUsername={playerUsername}
+        playerAvatar={playerAvatar}
+        playerAvatarPreset={playerAvatarPreset}
+        editingName={editingName}
+        setEditingName={setEditingName}
+        nameDraft={nameDraft}
+        setNameDraft={setNameDraft}
+        usernameDraft={usernameDraft}
+        setUsernameDraft={setUsernameDraft}
+        accountEditorOpen={accountEditorOpen}
+        setAccountEditorOpen={setAccountEditorOpen}
+        accountSavedNotice={accountSavedNotice}
+        avatarInputRef={avatarInputRef}
+        onAvatarFileChange={handleAvatarFileChange}
+        onRemoveAvatar={handleRemoveAvatar}
+        onSelectAvatarPreset={handleSelectAvatarPreset}
+        onSavePlayerName={handleSavePlayerName}
+        onSaveAccountDetails={handleSaveAccountDetails}
+        careerStats={careerStats}
+        profileXp={profileXp}
+        profileRank={profileRank}
+        profileProgressPct={profileProgressPct}
+        leaderboardTop={leaderboardTop}
+        globalLeaderboard={globalLeaderboard}
+        globalLeaderboardLoading={globalLeaderboardLoading}
+        onRefreshGlobalLeaderboard={() => void refreshGlobalLeaderboard()}
+        consent={consent}
+        personalizedAds={bannerStatus.personalized}
+        muted={muted}
+        onToggleMuted={handleToggleMuted}
+        confirmProfileReset={confirmProfileReset}
+        onInlineProfileReset={handleInlineProfileReset}
+        onOpenLegalModal={openLegalModal}
+        onOpenTutorial={() => setTutorialOpen(true)}
+        firebaseConfigured={firebaseConfigured}
+        firebaseUser={firebaseUser}
+        cloudBusy={cloudBusy}
+        cloudNotice={cloudNotice}
+        onCloudSignIn={handleCloudSignIn}
+        onCloudSignUp={handleCloudSignUp}
+        onCloudGuestSignIn={handleCloudGuestSignIn}
+        onCloudSignOut={handleCloudSignOut}
+        onCloudSyncNow={handleCloudSyncNow}
+      />
 
-        <aside className="telemetry-panel modal-scroll-body space-y-3.5 overflow-y-auto p-4">
-          {/* 1. Player Photo Frame, Username/Password & Rank Card */}
-          <div className="glass-arcade rounded-[28px] p-4">
-            <div className="flex items-center gap-3.5">
-              <button
-                type="button"
-                onClick={() => avatarInputRef.current?.click()}
-                aria-label={t.uploadPhotoAria}
-                title={t.uploadPhotoAria}
-                className="group relative flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cyan-500/25 via-indigo-500/25 to-emerald-500/25 ring-2 ring-cyan-400/45 transition hover:scale-[1.03] hover:ring-cyan-300"
-              >
-                {playerAvatar ? (
-                  <img
-                    src={playerAvatar}
-                    alt={playerName}
-                    className="h-full w-full rounded-full object-cover"
-                  />
-                ) : (
-                  <span className="text-3xl leading-none select-none" aria-hidden="true">
-                    {playerAvatarPreset}
-                  </span>
-                )}
-                <span className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-cyan-400 text-slate-950 shadow-md ring-2 ring-slate-950 transition group-hover:bg-emerald-400">
-                  <Camera className="h-3 w-3" />
-                </span>
-              </button>
+      {/* Interactive First-Time & On-Demand Tutorial Dialog */}
+      <TutorialDialog
+        open={tutorialOpen}
+        onClose={() => {
+          markTutorialSeen();
+          setTutorialOpen(false);
+        }}
+        t={t}
+      />
 
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/*"
-                aria-label={t.selectPhotoAria}
-                onChange={handleAvatarFileChange}
-                className="hidden"
-              />
-
-              <div className="min-w-0 flex-1">
-                {editingName ? (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={nameDraft}
-                      maxLength={24}
-                      onChange={(e) => setNameDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleSavePlayerName();
-                      }}
-                      aria-label={t.displayNameLabel}
-                      className="w-full rounded-full border border-cyan-400/50 bg-slate-950/90 px-3 py-1 text-xs font-bold text-white outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleSavePlayerName}
-                      aria-label={t.saveNameAria}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-400 text-slate-950 transition hover:bg-emerald-300"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-display truncate text-base font-extrabold text-white">
-                      {playerName}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNameDraft(playerName);
-                        setEditingName(true);
-                      }}
-                      aria-label={t.editNameAria}
-                      className="rounded-full p-1 text-slate-400 transition hover:bg-white/10 hover:text-cyan-300"
-                    >
-                      <Edit3 className="h-3 w-3" />
-                    </button>
-                  </div>
-                )}
-
-                <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-semibold text-slate-200 ring-1 ring-white/10">
-                    {playerUsername ? `@${playerUsername}` : t.usernameBadgeFallback}
-                  </span>
-                  <span className="rounded-full bg-cyan-400/15 px-2.5 py-0.5 text-[10px] font-bold text-cyan-300 ring-1 ring-cyan-400/30">
-                    {profileRank.label}
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      playerPassword
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-slate-800/80 text-slate-400'
-                    }`}
-                  >
-                    <KeyRound className="h-2.5 w-2.5" />
-                    {playerPassword ? t.passProtected : t.noPassword}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Rounded Pill Personalization Action Buttons */}
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => avatarInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 px-3 py-1.5 text-[11px] font-bold text-cyan-200 ring-1 ring-cyan-400/30 transition hover:bg-cyan-500/25"
-              >
-                <Camera className="h-3.5 w-3.5" />
-                {playerAvatar ? t.changePhoto : t.addPhoto}
-              </button>
-
-              {playerAvatar && (
-                <button
-                  type="button"
-                  onClick={handleRemoveAvatar}
-                  className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-3 py-1.5 text-[11px] font-semibold text-rose-200 ring-1 ring-rose-400/30 transition hover:bg-rose-500/25"
-                >
-                  {t.removePhoto}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setNameDraft(playerName);
-                  setUsernameDraft(playerUsername);
-                  setPasswordDraft(playerPassword);
-                  setAccountEditorOpen((v) => !v);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold ring-1 transition ${
-                  accountEditorOpen
-                    ? 'bg-violet-500/25 text-violet-100 ring-violet-400/45'
-                    : 'bg-white/[0.06] text-slate-200 ring-white/10 hover:bg-white/10'
-                }`}
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                {t.usernameAndPassBtn}
-              </button>
-            </div>
-
-            {accountSavedNotice && (
-              <div className="mt-2.5 rounded-full bg-emerald-500/15 px-3 py-1.5 text-center text-[11px] font-semibold text-emerald-200 ring-1 ring-emerald-400/30">
-                {accountSavedNotice}
-              </div>
-            )}
-
-            {/* Expandable Personalization Drawer: Avatar Presets, Display Name, Username & Password */}
-            {accountEditorOpen && (
-              <div className="mt-3 space-y-2.5 rounded-[24px] bg-slate-950/65 p-3.5 ring-1 ring-white/[0.08]">
-                <div>
-                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {t.presetIconsLabel}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {AVATAR_PRESETS.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => handleSelectAvatarPreset(preset)}
-                        className={`flex h-9 w-9 items-center justify-center rounded-full text-lg transition ${
-                          !playerAvatar && playerAvatarPreset === preset
-                            ? 'bg-cyan-500/25 ring-2 ring-cyan-400'
-                            : 'bg-white/[0.06] ring-1 ring-white/10 hover:bg-white/15'
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {t.displayNameLabel}
-                  </label>
-                  <input
-                    type="text"
-                    value={nameDraft}
-                    maxLength={24}
-                    onChange={(e) => setNameDraft(e.target.value)}
-                    placeholder={t.displayNamePlaceholder}
-                    className="w-full rounded-full border border-white/15 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-white outline-none transition focus:border-cyan-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {t.usernameLabel}
-                  </label>
-                  <div className="flex items-center rounded-full border border-white/15 bg-slate-900/90 px-3.5 py-2 focus-within:border-cyan-400">
-                    <span className="mr-1 text-xs font-bold text-cyan-300">@</span>
-                    <input
-                      type="text"
-                      value={usernameDraft}
-                      maxLength={24}
-                      onChange={(e) => setUsernameDraft(e.target.value)}
-                      placeholder={t.usernamePlaceholder}
-                      className="w-full bg-transparent text-xs font-semibold text-white outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {t.passwordLabel}
-                  </label>
-                  <div className="flex items-center rounded-full border border-white/15 bg-slate-900/90 px-3.5 py-2 focus-within:border-cyan-400">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      value={passwordDraft}
-                      maxLength={32}
-                      onChange={(e) => setPasswordDraft(e.target.value)}
-                      placeholder={t.passwordPlaceholder}
-                      className="w-full bg-transparent text-xs font-semibold text-white outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? t.hidePasswordAria : t.showPasswordAria}
-                      className="ml-2 text-slate-400 transition hover:text-white"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleSaveAccountDetails}
-                  className="w-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-md transition hover:brightness-110"
-                >
-                  {t.saveDetailsBtn}
-                </button>
-              </div>
-            )}
-
-            <div className="mt-3">
-              <div className="flex items-center justify-between text-[10px] text-slate-300">
-                <span>{t.xpLabel}</span>
-                <span className="tabular-nums font-bold text-cyan-300">
-                  {profileXp} / {profileRank.nextAt}
-                </span>
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-violet-400 transition-all duration-300"
-                  style={{ width: `${profileProgressPct}%` }}
-                />
-              </div>
-            </div>
-
-            {/* 4-Metric Career Summary */}
-            <div className="mt-3 grid grid-cols-4 gap-1.5 text-center">
-              <div className="rounded-[20px] bg-slate-950/50 p-2 ring-1 ring-white/[0.06]">
-                <div className="text-[9px] text-slate-400">{t.gamesStat}</div>
-                <div className="font-display tabular-nums text-sm font-extrabold text-white">
-                  {careerStats.totalGames}
-                </div>
-              </div>
-              <div className="rounded-[20px] bg-slate-950/50 p-2 ring-1 ring-white/[0.06]">
-                <div className="text-[9px] text-slate-400">{t.recordStat}</div>
-                <div className="font-display tabular-nums text-sm font-extrabold text-amber-300">
-                  {careerStats.bestScore}
-                </div>
-              </div>
-              <div className="rounded-[20px] bg-slate-950/50 p-2 ring-1 ring-white/[0.06]">
-                <div className="text-[9px] text-slate-400">{t.linesStat}</div>
-                <div className="font-display tabular-nums text-sm font-extrabold text-emerald-300">
-                  {careerStats.totalLinesCleared}
-                </div>
-              </div>
-              <div className="rounded-[20px] bg-slate-950/50 p-2 ring-1 ring-white/[0.06]">
-                <div className="text-[9px] text-slate-400">{t.comboStat}</div>
-                <div className="font-display tabular-nums text-sm font-extrabold text-cyan-300">
-                  x{Math.max(1, careerStats.highestCombo)}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 1.5 Multi-Language Selector inside Profile (TR, EN, DE, ES, FR, IT, RU, KO, AR) */}
-          <div className="glass-arcade rounded-[28px] p-4">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Globe className="h-4 w-4 text-cyan-300" />
-                <h3 className="font-display text-xs font-bold uppercase tracking-wider text-slate-200">
-                  {t.languageTitle}
-                </h3>
-              </div>
-              <span className="rounded-full bg-cyan-400/15 px-2.5 py-0.5 text-[10px] font-bold text-cyan-300">
-                {LANGUAGE_OPTIONS.length} 🌐
-              </span>
-            </div>
-            <p className="mb-2.5 text-[11px] text-slate-400">{t.languageDesc}</p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {LANGUAGE_OPTIONS.map((opt) => {
-                const active = language === opt.code;
-                return (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    onClick={() => handleChangeLanguage(opt.code)}
-                    aria-pressed={active}
-                    className={`flex items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[11px] font-bold transition ${
-                      active
-                        ? 'bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-md'
-                        : 'bg-slate-950/55 text-slate-200 ring-1 ring-white/[0.08] hover:bg-white/[0.1]'
-                    }`}
-                  >
-                    <span aria-hidden="true">{opt.flag}</span>
-                    <span className="truncate">{opt.nativeName}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 2. Real Vue 3 Live Game Analytics Widget (stays mounted in DOM for live telemetry) */}
-          <div id="vue-stats-mount" />
-
-          {/* 3. Clean Arcade Leaderboard Top 5 */}
-          <div className="glass-arcade rounded-[28px] p-4">
-            <div className="mb-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Trophy className="h-4 w-4 text-amber-300" />
-                <h3 className="font-display text-xs font-bold uppercase tracking-wider text-slate-200">
-                  {t.topScoresTitle}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileSheetOpen(false);
-                  openLegalModal('sqlite');
-                }}
-                className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-cyan-300 transition hover:bg-white/10 hover:text-cyan-200"
-              >
-                {t.viewAll}
-              </button>
-            </div>
-
-            {leaderboardTop.length === 0 ? (
-              <p className="rounded-[22px] bg-slate-950/45 p-3 text-xs leading-relaxed text-slate-400 ring-1 ring-white/[0.05]">
-                {t.noScoresYet}
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {leaderboardTop.map((row, idx) => (
-                  <div
-                    key={row.id}
-                    className="flex items-center justify-between rounded-[22px] bg-slate-950/45 px-3.5 py-2 text-xs ring-1 ring-white/[0.05]"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`font-display flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-extrabold ${
-                          idx === 0
-                            ? 'bg-amber-400/20 text-amber-300'
-                            : idx === 1
-                              ? 'bg-slate-300/20 text-slate-200'
-                              : idx === 2
-                                ? 'bg-orange-400/20 text-orange-300'
-                                : 'text-slate-400'
-                        }`}
-                      >
-                        {idx + 1}
-                      </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                          row.mode === 'adventure'
-                            ? 'bg-violet-500/20 text-violet-300'
-                            : 'bg-emerald-500/20 text-emerald-300'
-                        }`}
-                      >
-                        {row.mode === 'adventure'
-                          ? `${t.levelPrefix} ${row.level_reached}`
-                          : t.classic}
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        {row.lines_cleared} {t.linesSuffix}
-                      </span>
-                    </div>
-                    <span className="font-display tabular-nums font-bold text-amber-300">
-                      {row.score}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* 4. Yasal Metinler, KVKK & Gizlilik (Profile Legal Hub) */}
-          <div className="glass-arcade rounded-[28px] p-4">
-            <div className="mb-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {consent?.kvkkAccepted ? (
-                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                ) : (
-                  <ShieldAlert className="h-4 w-4 text-amber-400" />
-                )}
-                <h3 className="font-display text-xs font-bold uppercase tracking-wider text-slate-200">
-                  {t.legalSectionTitle}
-                </h3>
-              </div>
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                  !consent?.kvkkAccepted
-                    ? 'bg-amber-400/20 text-amber-300'
-                    : bannerStatus.personalized
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-cyan-500/20 text-cyan-300'
-                }`}
-              >
-                {!consent?.kvkkAccepted
-                  ? t.statusPending
-                  : bannerStatus.personalized
-                    ? t.statusPersonalized
-                    : t.statusStandard}
-              </span>
-            </div>
-
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileSheetOpen(false);
-                  openLegalModal('consent');
-                }}
-                className="flex w-full items-center justify-between gap-2 rounded-[22px] bg-slate-950/55 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-200 ring-1 ring-white/[0.06] transition hover:bg-white/[0.08]"
-              >
-                <span className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-                  <span>{t.consentAdsBtn}</span>
-                </span>
-                <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-bold text-cyan-300">
-                  {t.editBtn}
-                </span>
-              </button>
-
-              <div className="flex items-center justify-between gap-2 rounded-[22px] bg-slate-950/55 px-3.5 py-2 text-xs ring-1 ring-white/[0.06]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileSheetOpen(false);
-                    openLegalModal('kvkk');
-                  }}
-                  className="flex flex-1 items-center gap-2 text-left font-semibold text-slate-200 transition hover:text-emerald-300"
-                >
-                  <FileText className="h-4 w-4 shrink-0 text-emerald-400" />
-                  <span>{t.kvkkBtn}</span>
-                </button>
-                <a
-                  href="/kvkk.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={t.kvkkBtn}
-                  className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-1 text-[10px] font-semibold text-cyan-300 transition hover:bg-white/15"
-                >
-                  {t.pageBtn} <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 rounded-[22px] bg-slate-950/55 px-3.5 py-2 text-xs ring-1 ring-white/[0.06]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileSheetOpen(false);
-                    openLegalModal('privacy');
-                  }}
-                  className="flex flex-1 items-center gap-2 text-left font-semibold text-slate-200 transition hover:text-cyan-300"
-                >
-                  <Lock className="h-4 w-4 shrink-0 text-cyan-400" />
-                  <span>{t.privacyBtn}</span>
-                </button>
-                <a
-                  href="/privacy-policy.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={t.privacyBtn}
-                  className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-1 text-[10px] font-semibold text-cyan-300 transition hover:bg-white/15"
-                >
-                  {t.pageBtn} <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-
-              <a
-                href="/account-data-deletion.html"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex w-full items-center justify-between gap-2 rounded-[22px] bg-slate-950/55 px-3.5 py-2 text-xs font-semibold text-rose-300 ring-1 ring-rose-500/20 transition hover:bg-rose-500/10"
-              >
-                <span className="flex items-center gap-2">
-                  <Trash2 className="h-4 w-4 shrink-0 text-rose-400" />
-                  <span>{t.dataDeletionLink}</span>
-                </span>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-              </a>
-            </div>
-          </div>
-
-          {/* 5. Player-Friendly Game Settings & Save Management (No Play Console / Developer Jargon) */}
-          <div className="glass-arcade rounded-[28px] p-4">
-            <div className="mb-3 flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-violet-300" />
-              <h3 className="font-display text-xs font-bold uppercase tracking-wider text-slate-200">
-                {t.settingsSectionTitle}
-              </h3>
-            </div>
-
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => setMuted((m) => !m)}
-                className="flex w-full items-center justify-between gap-3 rounded-[22px] bg-slate-950/55 px-3.5 py-2.5 text-left ring-1 ring-white/[0.06] transition hover:bg-white/[0.08]"
-              >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                      muted ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'
-                    }`}
-                  >
-                    {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs font-bold text-slate-100">
-                      {t.soundEffectsTitle}
-                    </span>
-                    <span className="block text-[10px] text-slate-400">
-                      {t.soundEffectsDesc}
-                    </span>
-                  </span>
-                </span>
-                <span
-                  className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-extrabold ${
-                    muted
-                      ? 'bg-rose-500/20 text-rose-200'
-                      : 'bg-emerald-400/20 text-emerald-300'
-                  }`}
-                >
-                  {muted ? t.offLabel : t.onLabel}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileSheetOpen(false);
-                  openLegalModal('sqlite');
-                }}
-                className="flex w-full items-center justify-between gap-3 rounded-[22px] bg-slate-950/55 px-3.5 py-2.5 text-left ring-1 ring-white/[0.06] transition hover:bg-white/[0.08]"
-              >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-300">
-                    <Database className="h-4 w-4" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs font-bold text-slate-100">
-                      {t.matchHistoryTitle}
-                    </span>
-                    <span className="block text-[10px] text-slate-400">
-                      {t.matchHistoryDesc}
-                    </span>
-                  </span>
-                </span>
-                <span className="shrink-0 rounded-full bg-cyan-500/15 px-3 py-1 text-[10px] font-bold text-cyan-300">
-                  {t.historyBtn}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleInlineProfileReset}
-                className={`flex w-full items-center justify-between gap-3 rounded-[22px] px-3.5 py-2.5 text-left ring-1 transition ${
-                  confirmProfileReset
-                    ? 'bg-rose-600/30 ring-rose-400 hover:bg-rose-600/40'
-                    : 'bg-slate-950/55 ring-rose-500/25 hover:bg-rose-500/10'
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-500/20 text-rose-300">
-                    <Trash2 className="h-4 w-4" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs font-bold text-rose-200">
-                      {confirmProfileReset ? t.resetDataConfirmTitle : t.resetDataTitle}
-                    </span>
-                    <span className="block text-[10px] text-slate-400">
-                      {t.resetDataDesc}
-                    </span>
-                  </span>
-                </span>
-                <span className="shrink-0 rounded-full bg-rose-500/25 px-3 py-1 text-[10px] font-bold text-rose-200">
-                  {confirmProfileReset ? t.confirmResetBtn : t.resetBtn}
-                </span>
-              </button>
-            </div>
-          </div>
-        </aside>
-      </NativeDialog>
+      {/* Adventure 15-Level Map Dialog */}
+      <AdventureLevelModal
+        open={levelSelectOpen}
+        onClose={() => setLevelSelectOpen(false)}
+        currentLevel={level}
+        bestLevelReached={bestAdventureLevel}
+        language={language}
+        t={t}
+        onSelectLevel={handleSelectAdventureLevel}
+      />
 
       {/* Legal, KVKK & Match History Native Modal */}
       <LegalAndMobileModal
@@ -2200,7 +1954,12 @@ export function App(): React.ReactElement {
         consent={consent}
         isFirstLaunchOnboarding={isOnboardingModal}
         lang={language}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          if (gridSqliteDb.getConsent()?.kvkkAccepted && !hasSeenTutorial()) {
+            setTutorialOpen(true);
+          }
+        }}
         onConsentSaved={(next) => setConsent(next)}
         onDataWiped={resetLocalAppState}
       />
@@ -2228,123 +1987,31 @@ export function App(): React.ReactElement {
         }}
       />
 
-      {/* Game Over Native <dialog> with 1x Rewarded Ad Revive */}
-      <NativeDialog
-        open={gameOver && gameOverModalOpen && !adModalState.open}
-        onClose={() => setGameOverModalOpen(false)}
-        ariaLabel={t.gameOverTitle}
-        className="max-w-md rounded-[32px]"
-      >
-        <div className="p-6 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-rose-500/20 to-amber-500/20 ring-1 ring-rose-500/40">
-            <Trophy className="h-7 w-7 text-amber-300" />
-          </div>
-
-          <h2 className="font-display mt-3 text-2xl font-extrabold text-white">
-            {t.gameOverTitle}
-          </h2>
-          {isNewRecord && (
-            <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-3 py-0.5 text-xs font-bold text-amber-300">
-              <Crown className="h-3.5 w-3.5" />
-              {t.newRecordBadge}
-            </div>
-          )}
-
-          <div className="mt-4 grid grid-cols-3 gap-2 rounded-[24px] border border-slate-800 bg-slate-950/80 p-3">
-            <div>
-              <div className="text-[10px] text-slate-400">{t.finalScoreLabel}</div>
-              <div className="font-display tabular-nums text-lg font-extrabold text-white">
-                {effectiveRunScore}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-400">{t.record}</div>
-              <div className="font-display tabular-nums text-lg font-extrabold text-amber-300">
-                {highScore}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-400">{t.maxComboLabel}</div>
-              <div className="font-display tabular-nums text-lg font-extrabold text-cyan-300">
-                x{Math.max(1, maxCombo)}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-5 space-y-2.5">
-            {!reviveUsedThisRun && MONETIZATION_CONFIG.rewardedEnabled && (
-              <button
-                type="button"
-                onClick={handleRewardedRevive}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 px-4 py-3 text-xs font-extrabold text-slate-950 shadow-lg transition hover:brightness-110"
-              >
-                <Tv className="h-4 w-4" />
-                {t.watchAdRevive}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() =>
-                handleRestartWithInterstitialCheck(
-                  mode,
-                  mode === 'adventure' ? level : 1,
-                  mode === 'adventure' ? adventureTotalScore : 0
-                )
-              }
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 py-3 text-xs font-extrabold text-slate-950 shadow-lg transition hover:brightness-110"
-            >
-              <RotateCcw className="h-4 w-4" />
-              {t.playAgainBtn}
-            </button>
-          </div>
-        </div>
-      </NativeDialog>
-
-      {/* Adventure Level Complete Native <dialog> */}
-      <NativeDialog
-        open={levelCompleteOpen}
-        onClose={() => setLevelCompleteOpen(false)}
-        ariaLabel={`${t.levelPrefix} ${level} ${t.adventureCompleteTitleSuffix}`}
-        className="max-w-md rounded-[32px]"
-      >
-        <div className="p-6 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500/25 to-violet-500/25 ring-1 ring-emerald-400/50">
-            <Trophy className="h-7 w-7 text-emerald-300" />
-          </div>
-
-          <h2 className="font-display mt-3 text-2xl font-extrabold text-white">
-            {t.levelPrefix} {level} {t.adventureCompleteTitleSuffix}
-          </h2>
-          <p className="mt-1 text-xs text-slate-300">
-            {t.adventureCompleteSub}
-          </p>
-
-          <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-[24px] border border-slate-800 bg-slate-950/80 p-3">
-            <div>
-              <div className="text-[10px] text-slate-400">{t.levelScoreLabel}</div>
-              <div className="font-display tabular-nums text-lg font-extrabold text-emerald-300">
-                {score}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-400">{t.cumulativeScoreLabel}</div>
-              <div className="font-display tabular-nums text-lg font-extrabold text-amber-300">
-                {adventureTotalScore + score}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleAdvanceAdventureLevel}
-            className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 px-4 py-3 text-xs font-extrabold text-white shadow-lg transition hover:brightness-110"
-          >
-            <Compass className="h-4 w-4" />
-            {t.nextLevelBtn} ({t.levelPrefix} {level + 1})
-          </button>
-        </div>
-      </NativeDialog>
+      {/* Game Over & Adventure Level Complete Modals */}
+      <GameResultModals
+        gameOverModalOpen={gameOver && gameOverModalOpen && !adModalState.open}
+        onCloseGameOver={() => setGameOverModalOpen(false)}
+        isNewRecord={isNewRecord}
+        effectiveRunScore={effectiveRunScore}
+        highScore={highScore}
+        maxCombo={maxCombo}
+        reviveUsedThisRun={reviveUsedThisRun}
+        onRewardedRevive={handleRewardedRevive}
+        onRetry={() =>
+          handleRestartWithInterstitialCheck(
+            mode,
+            mode === 'adventure' ? level : 1,
+            mode === 'adventure' ? adventureTotalScore : 0
+          )
+        }
+        levelCompleteOpen={levelCompleteOpen}
+        onCloseLevelComplete={() => setLevelCompleteOpen(false)}
+        level={level}
+        score={score}
+        adventureTotalScore={adventureTotalScore}
+        onAdvanceAdventureLevel={handleAdvanceAdventureLevel}
+        t={t}
+      />
     </div>
   );
 }

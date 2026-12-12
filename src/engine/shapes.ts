@@ -504,7 +504,74 @@ const ADVENTURE_TEMPLATES: AdventureTemplate[] = [
       'O..AA..O',
     ],
   },
+  {
+    title: 'Kuzey Yıldızı',
+    pattern: [
+      '...CC...',
+      '..C..C..',
+      '.B....B.',
+      'AA....AA',
+      'AA....AA',
+      '.R....R.',
+      '..E..E..',
+      '...OO...',
+    ],
+  },
+  {
+    title: 'Göktaşı Kuşağı',
+    pattern: [
+      'VV....CC',
+      '.V....C.',
+      '..O..E..',
+      '........',
+      '........',
+      '..E..O..',
+      '.R....B.',
+      'RR....BB',
+    ],
+  },
+  {
+    title: 'Altın Piramit',
+    pattern: [
+      '...AA...',
+      '..A..A..',
+      '.B....B.',
+      'E......E',
+      '........',
+      '.C....C.',
+      '..O..O..',
+      'RR....RR',
+    ],
+  },
+  {
+    title: 'Nebula Geçidi',
+    pattern: [
+      'B..VV..B',
+      '.B....B.',
+      '..E..E..',
+      '.C....C.',
+      '.O....O.',
+      '..R..R..',
+      '.A....A.',
+      'A..VV..A',
+    ],
+  },
+  {
+    title: 'Sonsuzluk Tacı',
+    pattern: [
+      '.CC..CC.',
+      'C..AA..C',
+      '.V....V.',
+      '..B..B..',
+      '..E..E..',
+      '.O....O.',
+      'R..AA..R',
+      '.RR..RR.',
+    ],
+  },
 ];
+
+export const ADVENTURE_TEMPLATE_COUNT = ADVENTURE_TEMPLATES.length;
 
 function rotateColor(color: BlockColor, offset: number): BlockColor {
   const idx = ALL_COLORS.indexOf(color);
@@ -512,7 +579,7 @@ function rotateColor(color: BlockColor, offset: number): BlockColor {
 }
 
 export function createAdventureGrid(level: number): AdventureLevel {
-  const safeLevel = Math.max(1, Math.floor(level));
+  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
   const templateIndex = (safeLevel - 1) % ADVENTURE_TEMPLATES.length;
   const cycleOffset = Math.floor((safeLevel - 1) / ADVENTURE_TEMPLATES.length);
   const template = ADVENTURE_TEMPLATES[templateIndex];

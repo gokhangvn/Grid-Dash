@@ -58,7 +58,6 @@ export interface MobileActiveSession {
 export interface MobilePlayerAccount {
   playerName: string;
   username: string;
-  password: string;
   avatarUri: string | null;
   avatarPreset: string;
   language: MobileLanguage;
@@ -66,8 +65,115 @@ export interface MobilePlayerAccount {
 
 const DEFAULT_PLAYER_NAME = 'Blok Ustası';
 const DB_NAME = 'griddash.db';
+const MAX_TELEMETRY_PAYLOAD_CHARS = 4096;
+const MAX_AVATAR_DATA_URL_LENGTH = 60000;
+const VALID_BLOCK_COLORS = new Set<string>([
+  'emerald',
+  'cyan',
+  'amber',
+  'rose',
+  'violet',
+  'orange',
+  'blue',
+]);
+
 let dbInstance: SQLite.SQLiteDatabase | null = null;
 let initialized = false;
+
+function safeFiniteInt(val: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(num)));
+}
+
+function normalizeGameMode(mode: unknown): GameMode {
+  return mode === 'adventure' ? 'adventure' : 'classic';
+}
+
+export function sanitizeMobileAvatarUri(uri: unknown): string | null {
+  if (typeof uri !== 'string') return null;
+  const trimmed = uri.trim();
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+    return null;
+  }
+  if (/^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed.length <= MAX_AVATAR_DATA_URL_LENGTH ? trimmed : null;
+  }
+  if (trimmed.startsWith('file://')) {
+    if (trimmed.length > 1024 || /(?:^|\/)\.\.(?:\/|$)/.test(trimmed)) {
+      return null;
+    }
+    return trimmed;
+  }
+  if (trimmed.startsWith('https://') && trimmed.length <= 2048) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' && parsed.hostname.length > 0) {
+        return trimmed;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function isValidPersistedGrid(grid: unknown): grid is GridMatrix {
+  if (!Array.isArray(grid) || grid.length !== 8) return false;
+  for (const row of grid) {
+    if (!Array.isArray(row) || row.length !== 8) return false;
+    for (const cell of row) {
+      if (cell !== null && (typeof cell !== 'string' || !VALID_BLOCK_COLORS.has(cell))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function sanitizePersistedTray(tray: unknown): TrayPiece[] | null {
+  if (!Array.isArray(tray) || tray.length !== 3) return null;
+  const result: TrayPiece[] = [];
+  for (const rawPiece of tray) {
+    if (!rawPiece || typeof rawPiece !== 'object') return null;
+    const p = rawPiece as Record<string, unknown>;
+    if (typeof p.uid !== 'string' || p.uid.length === 0 || p.uid.length > 80) return null;
+    if (typeof p.used !== 'boolean') return null;
+    if (!p.shape || typeof p.shape !== 'object') return null;
+    const s = p.shape as Record<string, unknown>;
+    if (typeof s.id !== 'string' || s.id.length === 0 || s.id.length > 40) return null;
+    if (typeof s.name !== 'string' || s.name.length === 0 || s.name.length > 64) return null;
+    if (typeof s.color !== 'string' || !VALID_BLOCK_COLORS.has(s.color)) return null;
+    if (!Array.isArray(s.matrix) || s.matrix.length < 1 || s.matrix.length > 5) return null;
+    const expectedCols = Array.isArray(s.matrix[0]) ? s.matrix[0].length : 0;
+    if (expectedCols < 1 || expectedCols > 5) return null;
+    let ones = 0;
+    const matrix: number[][] = [];
+    for (const row of s.matrix) {
+      if (!Array.isArray(row) || row.length !== expectedCols) return null;
+      const cleanRow: number[] = [];
+      for (const val of row) {
+        if (val !== 0 && val !== 1) return null;
+        if (val === 1) ones += 1;
+        cleanRow.push(val);
+      }
+      matrix.push(cleanRow);
+    }
+    if (ones === 0) return null;
+    result.push({
+      uid: p.uid,
+      used: p.used,
+      shape: {
+        id: s.id,
+        name: s.name,
+        color: s.color as TrayPiece['shape']['color'],
+        matrix,
+        cellCount: ones,
+      },
+    });
+  }
+  return result;
+}
 
 function getDb(): SQLite.SQLiteDatabase {
   if (!dbInstance) {
@@ -173,6 +279,12 @@ export function initDatabase(): void {
   } catch {
     // Column already exists
   }
+  try {
+    // Purge any legacy plaintext passwords stored before account hardening
+    db.execSync(`UPDATE app_preferences SET player_password = '' WHERE player_password != '';`);
+  } catch {
+    // Ignore if table not writable
+  }
 
   initialized = true;
 }
@@ -187,15 +299,16 @@ export function saveScore(
   initDatabase();
   const db = getDb();
   const playedAt = new Date().toISOString();
-  const safeScore = Math.max(0, Math.floor(score));
-  const safeCombo = Math.max(0, Math.floor(maxCombo));
-  const safeLines = Math.max(0, Math.floor(linesCleared));
-  const safeLevel = Math.max(1, Math.floor(levelReached));
+  const safeMode = normalizeGameMode(mode);
+  const safeScore = safeFiniteInt(score, 0, 100000000, 0);
+  const safeCombo = safeFiniteInt(maxCombo, 0, 100000, 0);
+  const safeLines = safeFiniteInt(linesCleared, 0, 10000000, 0);
+  const safeLevel = safeFiniteInt(levelReached, 1, 9999, 1);
 
   const res = db.runSync(
     `INSERT INTO leaderboard (mode, score, max_combo, lines_cleared, level_reached, played_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
-    [mode, safeScore, safeCombo, safeLines, safeLevel, playedAt]
+    [safeMode, safeScore, safeCombo, safeLines, safeLevel, playedAt]
   );
 
   return res.lastInsertRowId;
@@ -204,10 +317,11 @@ export function saveScore(
 export function getHighScore(mode?: GameMode): number {
   initDatabase();
   const db = getDb();
-  if (mode) {
+  if (mode !== undefined) {
+    const safeMode = normalizeGameMode(mode);
     const row = db.getFirstSync<{ max_score: number | null }>(
       `SELECT MAX(score) AS max_score FROM leaderboard WHERE mode = ?`,
-      [mode]
+      [safeMode]
     );
     return row?.max_score ?? 0;
   }
@@ -220,15 +334,16 @@ export function getHighScore(mode?: GameMode): number {
 export function getLeaderboard(limit: number = 10, mode?: GameMode): MobileLeaderboardRow[] {
   initDatabase();
   const db = getDb();
-  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
-  if (mode) {
+  const safeLimit = safeFiniteInt(limit, 1, 100, 10);
+  if (mode !== undefined) {
+    const safeMode = normalizeGameMode(mode);
     return db.getAllSync<MobileLeaderboardRow>(
       `SELECT id, mode, score, max_combo, lines_cleared, level_reached, played_at
        FROM leaderboard
        WHERE mode = ?
        ORDER BY score DESC, played_at DESC
        LIMIT ?`,
-      [mode, safeLimit]
+      [safeMode, safeLimit]
     );
   }
   return db.getAllSync<MobileLeaderboardRow>(
@@ -331,9 +446,9 @@ export function saveAdventureProgress(currentLevel: number, starsIncrement: numb
   initDatabase();
   const db = getDb();
   const prev = getAdventureState();
-  const nextLevel = Math.max(1, Math.floor(currentLevel));
+  const nextLevel = safeFiniteInt(currentLevel, 1, 9999, prev.currentLevel);
   const bestLevel = Math.max(prev.bestLevelReached, nextLevel);
-  const totalStars = prev.totalStars + Math.max(0, Math.floor(starsIncrement));
+  const totalStars = prev.totalStars + safeFiniteInt(starsIncrement, 0, 1000, 0);
   const updatedAt = new Date().toISOString();
 
   db.runSync(
@@ -429,20 +544,18 @@ export function getPlayerAccount(): MobilePlayerAccount {
   const row = db.getFirstSync<{
     player_name: string | null;
     player_username: string | null;
-    player_password: string | null;
     player_avatar: string | null;
     player_avatar_preset: string | null;
     language: string | null;
   }>(
-    `SELECT player_name, player_username, player_password, player_avatar, player_avatar_preset, language
+    `SELECT player_name, player_username, player_avatar, player_avatar_preset, language
      FROM app_preferences WHERE id = 1`
   );
   return {
-    playerName: row?.player_name?.trim() || DEFAULT_PLAYER_NAME,
+    playerName: row?.player_name?.trim().slice(0, 24) || DEFAULT_PLAYER_NAME,
     username: (row?.player_username || '').trim().replace(/^@+/, '').slice(0, 24),
-    password: (row?.player_password || '').slice(0, 32),
-    avatarUri: row?.player_avatar?.trim() || null,
-    avatarPreset: row?.player_avatar_preset?.trim() || '👑',
+    avatarUri: sanitizeMobileAvatarUri(row?.player_avatar),
+    avatarPreset: row?.player_avatar_preset?.trim().slice(0, 4) || '👑',
     language: normalizeMobileLanguage(row?.language),
   };
 }
@@ -460,10 +573,9 @@ export function savePlayerAccount(updates: Partial<MobilePlayerAccount>): Mobile
       updates.username !== undefined
         ? updates.username.trim().replace(/^@+/, '').slice(0, 24)
         : current.username,
-    password: updates.password !== undefined ? updates.password.slice(0, 32) : current.password,
     avatarUri:
       updates.avatarUri !== undefined
-        ? updates.avatarUri?.trim() || null
+        ? sanitizeMobileAvatarUri(updates.avatarUri)
         : current.avatarUri,
     avatarPreset:
       updates.avatarPreset !== undefined
@@ -477,11 +589,11 @@ export function savePlayerAccount(updates: Partial<MobilePlayerAccount>): Mobile
     `INSERT INTO app_preferences (
        id, player_name, player_username, player_password, player_avatar, player_avatar_preset, language, updated_at
      )
-     VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (1, ?, ?, '', ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        player_name = excluded.player_name,
        player_username = excluded.player_username,
-       player_password = excluded.player_password,
+       player_password = '',
        player_avatar = excluded.player_avatar,
        player_avatar_preset = excluded.player_avatar_preset,
        language = excluded.language,
@@ -489,7 +601,6 @@ export function savePlayerAccount(updates: Partial<MobilePlayerAccount>): Mobile
     [
       next.playerName,
       next.username,
-      next.password,
       next.avatarUri,
       next.avatarPreset,
       next.language,
@@ -539,12 +650,26 @@ export function logTelemetry(eventType: string, payload: unknown): boolean {
     return false;
   }
   const db = getDb();
-  const serialized = JSON.stringify(payload ?? {});
+  const safeEventType =
+    String(eventType || 'unknown')
+      .replace(/[\0\r\n]/g, '')
+      .trim()
+      .slice(0, 64) || 'unknown';
+  let serialized = '{}';
+  try {
+    const rawJson = JSON.stringify(payload ?? {});
+    serialized =
+      rawJson.length <= MAX_TELEMETRY_PAYLOAD_CHARS
+        ? rawJson
+        : JSON.stringify({ truncated: true, originalLength: rawJson.length });
+  } catch {
+    serialized = '{}';
+  }
   const createdAt = new Date().toISOString();
 
   db.runSync(
     `INSERT INTO telemetry (event_type, payload, created_at) VALUES (?, ?, ?)`,
-    [eventType, serialized, createdAt]
+    [safeEventType, serialized, createdAt]
   );
   db.runSync(
     `DELETE FROM telemetry WHERE id NOT IN (SELECT id FROM telemetry ORDER BY id DESC LIMIT 250)`
@@ -581,20 +706,42 @@ export function getActiveSession(): MobileActiveSession | null {
   );
   if (!row?.session_json) return null;
   try {
-    const parsed = JSON.parse(row.session_json) as Partial<MobileActiveSession>;
-    if (
-      !parsed ||
-      (parsed.mode !== 'classic' && parsed.mode !== 'adventure') ||
-      !Array.isArray(parsed.grid) ||
-      parsed.grid.length !== 8 ||
-      !Array.isArray(parsed.tray) ||
-      parsed.tray.length !== 3 ||
-      typeof parsed.movesCount !== 'number' ||
-      parsed.movesCount <= 0
-    ) {
-      return null;
-    }
-    return parsed as MobileActiveSession;
+    const parsed = JSON.parse(row.session_json) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.mode !== 'classic' && parsed.mode !== 'adventure') return null;
+    if (!isValidPersistedGrid(parsed.grid)) return null;
+    const tray = sanitizePersistedTray(parsed.tray);
+    if (!tray) return null;
+    const movesCount = safeFiniteInt(parsed.movesCount, 0, 1000000, 0);
+    if (movesCount <= 0) return null;
+
+    const rawPw =
+      parsed.powerUps && typeof parsed.powerUps === 'object'
+        ? (parsed.powerUps as Record<string, unknown>)
+        : {};
+    const powerUps: PowerUpCounts = {
+      bomb: safeFiniteInt(rawPw.bomb, 0, 999, 0),
+      rotate: safeFiniteInt(rawPw.rotate, 0, 999, 0),
+      refresh: safeFiniteInt(rawPw.refresh, 0, 999, 0),
+    };
+
+    return {
+      mode: parsed.mode,
+      level: safeFiniteInt(parsed.level, 1, 9999, 1),
+      grid: parsed.grid,
+      tray,
+      score: safeFiniteInt(parsed.score, 0, 100000000, 0),
+      combo: safeFiniteInt(parsed.combo, 0, 100000, 0),
+      maxCombo: safeFiniteInt(parsed.maxCombo, 0, 100000, 0),
+      linesCleared: safeFiniteInt(parsed.linesCleared, 0, 10000000, 0),
+      movesCount,
+      powerUps,
+      revivedThisRound: Boolean(parsed.revivedThisRound),
+      updatedAt:
+        typeof parsed.updatedAt === 'string' && parsed.updatedAt.trim()
+          ? parsed.updatedAt.slice(0, 64)
+          : new Date().toISOString(),
+    };
   } catch {
     return null;
   }

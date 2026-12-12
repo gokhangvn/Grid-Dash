@@ -59,6 +59,7 @@ import {
   getTelemetryCount,
   initDatabase,
   logTelemetry,
+  sanitizeMobileAvatarUri,
   saveActiveSession,
   saveAdventureProgress,
   saveConsent,
@@ -242,15 +243,12 @@ export default function App() {
 
   const [playerName, setPlayerNameState] = useState('Blok Ustası');
   const [playerUsername, setPlayerUsername] = useState('');
-  const [playerPassword, setPlayerPassword] = useState('');
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const [avatarPreset, setAvatarPreset] = useState('👑');
   const [language, setLanguage] = useState<MobileLanguage>('tr');
   const [accountEditorOpen, setAccountEditorOpen] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const [nameDraft, setNameDraft] = useState('Blok Ustası');
   const [usernameDraft, setUsernameDraft] = useState('');
-  const [passwordDraft, setPasswordDraft] = useState('');
   const [avatarUriDraft, setAvatarUriDraft] = useState('');
   const t = useMemo(() => getMobileUiTranslations(language), [language]);
   const [careerStats, setCareerStats] = useState<MobileAggregateStats>({
@@ -378,61 +376,65 @@ export default function App() {
 
   // Initialize SQLite & load saved consent, high score, adventure progress & active session
   useEffect(() => {
-    initDatabase();
-    const savedConsent = getConsent();
-    const savedAdventure = getAdventureState();
-    const savedHaptics = getHapticsEnabled();
-    const savedSound = getSoundEnabled();
-    const savedAccount = getPlayerAccount();
-    const savedSession = getActiveSession();
+    try {
+      initDatabase();
+      const savedConsent = getConsent();
+      const savedAdventure = getAdventureState();
+      const savedHaptics = getHapticsEnabled();
+      const savedSound = getSoundEnabled();
+      const savedAccount = getPlayerAccount();
+      const savedSession = getActiveSession();
 
-    setConsent(savedConsent);
-    setAdventureState(savedAdventure);
-    setHapticsOn(savedHaptics);
-    setSoundOn(savedSound);
-    setPlayerNameState(savedAccount.playerName);
-    setNameDraft(savedAccount.playerName);
-    setPlayerUsername(savedAccount.username);
-    setUsernameDraft(savedAccount.username);
-    setPlayerPassword(savedAccount.password);
-    setPasswordDraft(savedAccount.password);
-    setAvatarUri(savedAccount.avatarUri);
-    setAvatarUriDraft(savedAccount.avatarUri || '');
-    setAvatarPreset(savedAccount.avatarPreset);
-    setLanguage(savedAccount.language);
-    setCareerStats(getAggregateStats());
-    setTelemetryCount(getTelemetryCount());
-    setLeaderboardRows(getLeaderboard(10));
+      setConsent(savedConsent);
+      setAdventureState(savedAdventure);
+      setHapticsOn(savedHaptics);
+      setSoundOn(savedSound);
+      setPlayerNameState(savedAccount.playerName);
+      setNameDraft(savedAccount.playerName);
+      setPlayerUsername(savedAccount.username);
+      setUsernameDraft(savedAccount.username);
+      setAvatarUri(savedAccount.avatarUri);
+      setAvatarUriDraft(savedAccount.avatarUri || '');
+      setAvatarPreset(savedAccount.avatarPreset);
+      setLanguage(savedAccount.language);
+      setCareerStats(getAggregateStats());
+      setTelemetryCount(getTelemetryCount());
+      setLeaderboardRows(getLeaderboard(10));
 
-    if (savedSession) {
-      setMode(savedSession.mode);
-      setGrid(savedSession.grid);
-      setTray(savedSession.tray);
-      setScore(savedSession.score);
-      setCombo(savedSession.combo);
-      setMaxCombo(savedSession.maxCombo);
-      setLinesCleared(savedSession.linesCleared);
-      setMovesCount(savedSession.movesCount);
-      setPowerUps(savedSession.powerUps);
-      setRevivedThisRound(savedSession.revivedThisRound);
-      if (savedSession.mode === 'adventure') {
-        setAdventureMeta(createAdventureGrid(savedSession.level));
-        setHighScore(getHighScore('adventure'));
+      if (savedSession) {
+        setMode(savedSession.mode);
+        setGrid(savedSession.grid);
+        setTray(savedSession.tray);
+        setScore(savedSession.score);
+        setCombo(savedSession.combo);
+        setMaxCombo(savedSession.maxCombo);
+        setLinesCleared(savedSession.linesCleared);
+        setMovesCount(savedSession.movesCount);
+        setPowerUps(savedSession.powerUps);
+        setRevivedThisRound(savedSession.revivedThisRound);
+        if (savedSession.mode === 'adventure') {
+          setAdventureMeta(createAdventureGrid(savedSession.level));
+          setHighScore(getHighScore('adventure'));
+        } else {
+          setAdventureMeta(createAdventureGrid(savedAdventure.currentLevel));
+          setHighScore(getHighScore('classic'));
+        }
       } else {
         setAdventureMeta(createAdventureGrid(savedAdventure.currentLevel));
         setHighScore(getHighScore('classic'));
       }
-    } else {
-      setAdventureMeta(createAdventureGrid(savedAdventure.currentLevel));
-      setHighScore(getHighScore('classic'));
-    }
 
-    if (!savedConsent?.kvkkAccepted) {
+      if (!savedConsent?.kvkkAccepted) {
+        setShowOnboarding(true);
+      } else {
+        void initializeAdMobSdk();
+      }
+    } catch {
+      // Recover with default in-memory state if local SQLite initialization fails
       setShowOnboarding(true);
-    } else {
-      void initializeAdMobSdk();
+    } finally {
+      setDbReady(true);
     }
-    setDbReady(true);
   }, []);
 
   // Persist active mid-game session to SQLite so restarts/closes resume cleanly
@@ -964,19 +966,10 @@ export default function App() {
   };
 
   const handleSaveAccountDetails = () => {
-    const trimmedPhoto = avatarUriDraft.trim();
-    const validPhoto =
-      trimmedPhoto &&
-      (trimmedPhoto.startsWith('http://') ||
-        trimmedPhoto.startsWith('https://') ||
-        trimmedPhoto.startsWith('data:image/') ||
-        trimmedPhoto.startsWith('file://'))
-        ? trimmedPhoto
-        : null;
+    const validPhoto = sanitizeMobileAvatarUri(avatarUriDraft);
     const saved = savePlayerAccount({
       playerName: nameDraft,
       username: usernameDraft,
-      password: passwordDraft,
       avatarUri: validPhoto,
       avatarPreset,
     });
@@ -984,8 +977,6 @@ export default function App() {
     setNameDraft(saved.playerName);
     setPlayerUsername(saved.username);
     setUsernameDraft(saved.username);
-    setPlayerPassword(saved.password);
-    setPasswordDraft(saved.password);
     setAvatarUri(saved.avatarUri);
     setAvatarUriDraft(saved.avatarUri || '');
     setAccountEditorOpen(false);
@@ -1038,8 +1029,6 @@ export default function App() {
             setNameDraft('Blok Ustası');
             setPlayerUsername('');
             setUsernameDraft('');
-            setPlayerPassword('');
-            setPasswordDraft('');
             setAvatarUri(null);
             setAvatarUriDraft('');
             setAvatarPreset('👑');
@@ -1192,10 +1181,8 @@ export default function App() {
                 refreshProfileAndTelemetry();
                 setNameDraft(playerName);
                 setUsernameDraft(playerUsername);
-                setPasswordDraft(playerPassword);
                 setAvatarUriDraft(avatarUri || '');
                 setAccountEditorOpen(false);
-                setShowPassword(false);
                 setSettingsOpen(true);
               }}
               accessibilityLabel={t.profileAndSettings}
@@ -1642,9 +1629,6 @@ export default function App() {
                             <View style={styles.rankBadge}>
                               <Text style={styles.rankBadgeText}>{profileRank.label}</Text>
                             </View>
-                            <Text style={styles.xpLabel}>
-                              {playerPassword ? `🔑 ${t.passProtected}` : t.noPass}
-                            </Text>
                           </View>
                         </View>
                       </View>
@@ -1711,27 +1695,6 @@ export default function App() {
                             autoCapitalize="none"
                             style={styles.nameInput}
                           />
-
-                          <Text style={styles.drawerFieldLabel}>{t.passwordLabel}</Text>
-                          <View style={styles.nameEditRow}>
-                            <TextInput
-                              value={passwordDraft}
-                              onChangeText={setPasswordDraft}
-                              maxLength={32}
-                              secureTextEntry={!showPassword}
-                              placeholder="••••••"
-                              placeholderTextColor="#64748b"
-                              style={styles.nameInput}
-                            />
-                            <Pressable
-                              style={styles.nameEditBtn}
-                              onPress={() => setShowPassword((v) => !v)}
-                            >
-                              <Text style={styles.nameEditBtnText}>
-                                {showPassword ? t.hideBtn : t.showBtn}
-                              </Text>
-                            </Pressable>
-                          </View>
 
                           <Pressable style={styles.primaryBtn} onPress={handleSaveAccountDetails}>
                             <Text style={styles.primaryBtnText}>{t.saveAccountBtn}</Text>

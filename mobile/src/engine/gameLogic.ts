@@ -291,6 +291,71 @@ const ADVENTURE_TEMPLATES: Array<{ title: string; pattern: string[] }> = [
       'O..AA..O',
     ],
   },
+  {
+    title: 'Kuzey Yıldızı',
+    pattern: [
+      '...CC...',
+      '..C..C..',
+      '.B....B.',
+      'AA....AA',
+      'AA....AA',
+      '.R....R.',
+      '..E..E..',
+      '...OO...',
+    ],
+  },
+  {
+    title: 'Göktaşı Kuşağı',
+    pattern: [
+      'VV....CC',
+      '.V....C.',
+      '..O..E..',
+      '........',
+      '........',
+      '..E..O..',
+      '.R....B.',
+      'RR....BB',
+    ],
+  },
+  {
+    title: 'Altın Piramit',
+    pattern: [
+      '...AA...',
+      '..A..A..',
+      '.B....B.',
+      'E......E',
+      '........',
+      '.C....C.',
+      '..O..O..',
+      'RR....RR',
+    ],
+  },
+  {
+    title: 'Nebula Geçidi',
+    pattern: [
+      'B..VV..B',
+      '.B....B.',
+      '..E..E..',
+      '.C....C.',
+      '.O....O.',
+      '..R..R..',
+      '.A....A.',
+      'A..VV..A',
+    ],
+  },
+  {
+    title: 'Sonsuzluk Tacı',
+    pattern: [
+      '.CC..CC.',
+      'C..AA..C',
+      '.V....V.',
+      '..B..B..',
+      '..E..E..',
+      '.O....O.',
+      'R..AA..R',
+      '.RR..RR.',
+    ],
+  },
 ];
 
 function rotateColor(color: BlockColor, offset: number): BlockColor {
@@ -314,7 +379,7 @@ export function createAdventureGrid(level: number): {
   targetLines: number;
   title: string;
 } {
-  const safeLevel = Math.max(1, Math.floor(level));
+  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
   const templateIndex = (safeLevel - 1) % ADVENTURE_TEMPLATES.length;
   const cycleOffset = Math.floor((safeLevel - 1) / ADVENTURE_TEMPLATES.length);
   const template = ADVENTURE_TEMPLATES[templateIndex];
@@ -361,6 +426,7 @@ export function canPlaceShape(
 ): boolean {
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
+  if (rows === 0 || cols === 0) return false;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       if (matrix[r][c] !== 1) continue;
@@ -385,6 +451,7 @@ export function canPlaceShape(
 export function canPlaceAnywhere(grid: GridMatrix, matrix: ShapeMatrix): boolean {
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
+  if (rows === 0 || cols === 0) return false;
   for (let r = 0; r <= GRID_SIZE - rows; r++) {
     for (let c = 0; c <= GRID_SIZE - cols; c++) {
       if (canPlaceShape(grid, matrix, r, c)) {
@@ -453,6 +520,18 @@ export function placeAndEvaluate(
   allCleared: boolean;
   clearedCellDetails: Array<{ row: number; col: number; color: BlockColor }>;
 } {
+  if (!canPlaceShape(grid, shape.matrix, startRow, startCol)) {
+    return {
+      nextGrid: cloneGrid(grid),
+      clearedRows: [],
+      clearedCols: [],
+      linesCleared: 0,
+      nextCombo: currentCombo,
+      pointsEarned: 0,
+      allCleared: false,
+      clearedCellDetails: [],
+    };
+  }
   const nextGrid = cloneGrid(grid);
   for (let r = 0; r < shape.matrix.length; r++) {
     for (let c = 0; c < shape.matrix[0].length; c++) {

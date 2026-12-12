@@ -189,8 +189,8 @@
             hiçbir ücretli abonelik veya üyelik planı bulunmamaktadır.
           </p>
           <p>
-            <strong>Veri Sorumlusu:</strong> Grid Dash Interactive Studio<br />
-            <strong>İletişim E-postası:</strong> <a href="mailto:privacy@griddash.app">privacy@griddash.app</a>
+            <strong>Veri Sorumlusu:</strong> Dipwopie Teknoloji<br />
+            <strong>İletişim E-postası:</strong> <a href="mailto:gvngokhan618@gmail.com">gvngokhan618@gmail.com</a>
           </p>
 
           <h3>2. İşlenen Kişisel Veriler ve Toplanmayan Bilgiler</h3>
@@ -223,10 +223,13 @@
 
           <h3>4. Verilerin Saklanması ve Yurt İçi / Yurt Dışı Aktarım</h3>
           <p>
-            Oyun skorlarınız ve yerel SQLite verileriniz hiçbir geliştirici sunucusuna aktarılmaz; yalnızca cihazınızda
-            (<code>griddash.db</code> veya tarayıcı yerel deposu) saklanır. Reklam sunumu amacıyla Google AdMob SDK
-            tarafından işlenen Reklam Kimliği (<code>AD_ID</code>), cihaz tanı bilgileri ve reklam etkileşim verileri,
-            Google LLC (ve AdMob reklam ortakları) yurt dışı sunucularına aktarılabilir.
+            Oyun skorlarınız ve yerel SQLite verileriniz varsayılan olarak yalnızca cihazınızda
+            (<code>griddash.db</code> veya tarayıcı yerel deposu) saklanır. İsteğe bağlı olarak Profil menüsünden
+            Firebase Authentication ile giriş yapmanız halinde profil adınız, macera seviyeniz ve küresel liderlik
+            tablosu skorlarınız Google Cloud Firestore (<code>europe-west1</code>) üzerinde saklanır; parolalarınız
+            asla düz metin olarak tutulmaz. Reklam sunumu amacıyla Google AdMob SDK tarafından işlenen Reklam Kimliği
+            (<code>AD_ID</code>), cihaz tanı bilgileri ve reklam etkileşim verileri, Google LLC (ve AdMob reklam
+            ortakları) yurt dışı sunucularına aktarılabilir.
           </p>
 
           <h3>5. KVKK Madde 11 Haklarınız</h3>
@@ -278,8 +281,9 @@
           <div class="notice">
             <strong>Rızayı Geri Çekme ve Silme Hakkı:</strong> Verdiğiniz açık rızaları istediğiniz an
             <em>Ayarlar &gt; KVKK ve Gizlilik Tercihleri</em> bölümünden geri çekebilirsiniz. Ayrıca
-            <strong>"Tüm Verilerimi Sil"</strong> düğmesiyle tüm yerel SQLite tablolarını anında silebilirsiniz. Ayrıntılı
-            yönerge için <a href="./account-data-deletion.html">Veri Silme Sayfasına</a> bakınız.
+            <strong>"Tüm Verilerimi Sil"</strong> düğmesiyle tüm yerel SQLite tablolarını ve oturum açıksa Cloud
+            Firestore / Firebase Auth kayıtlarınızı anında silebilirsiniz. Ayrıntılı yönerge için
+            <a href="./account-data-deletion.html">Veri Silme Sayfasına</a> bakınız.
           </div>
         </section>
       </main>

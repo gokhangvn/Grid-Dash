@@ -9,14 +9,14 @@
 
 ## 1. Google Play Console Data Safety ("Veri Güvenliği") Exact Form Mapping
 
-Because Grid Dash stores gameplay/consent data strictly offline in local SQLite (`griddash.db` on Android, `localStorage` SQLite engine on Web) **AND** integrates the **Google AdMob SDK**, the Play Console Data Safety form MUST accurately declare the data processed by Google AdMob SDK alongside the fact that no developer-hosted account or cloud database exists.
+Grid Dash stores gameplay/consent data locally in SQLite (`griddash.db` on Android, `localStorage` SQLite engine on Web), integrates the **Google AdMob SDK**, and supports **optional Firebase Authentication & Cloud Firestore sync** (`grid-dash-7b371`, region `europe-west1`) when a player chooses to sign in or connect as a cloud guest. Passwords are NEVER stored locally (`localStorage` or SQLite) or inside Firestore documents; Firebase Auth handles credential security directly.
 
 ### A. Overview Questions
 | Question in Play Console | Exact Answer | Reason |
 | --- | --- | --- |
-| Does your app collect or share any of the required user data types? | **Yes** | Google AdMob SDK collects/shares Advertising ID, diagnostics, approximate location, and ad interactions. |
-| Is all of the user data collected by your app encrypted in transit? | **Yes** | Google AdMob SDK communicates exclusively over HTTPS/TLS. Local SQLite data never leaves the device. |
-| Do you provide a way for users to request that their data is deleted? | **Yes** | In-app instant SQLite wipe ("Tüm Verilerimi Sil" / "Tüm Yerel Verileri Sil") + `account-data-deletion.html` URL + developer email. |
+| Does your app collect or share any of the required user data types? | **Yes** | Google AdMob SDK collects/shares Advertising ID, diagnostics, approximate location, and ad interactions; optional Firebase Auth / Cloud Firestore stores user UID, email (if email sign-up used), display profile, and cloud leaderboard scores. |
+| Is all of the user data collected by your app encrypted in transit? | **Yes** | Both Google AdMob SDK and Firebase Auth / Cloud Firestore communicate exclusively over HTTPS/TLS. |
+| Do you provide a way for users to request that their data is deleted? | **Yes** | In-app instant local SQLite + Cloud Firestore/Auth deletion ("Tüm Verilerimi Sil" / "Tüm Yerel Verileri Sil") + `account-data-deletion.html` URL + developer email. |
 
 ### B. Data Types Collected / Shared (via Google AdMob SDK)
 *(Note: Local SQLite scores, combo stats, and consent timestamps remain 100% on-device and are NOT transmitted off-device, so they do not count as off-device "Collection" under Play Data Safety.)*
@@ -73,7 +73,7 @@ In Google Play Console **App Content -> Advertising ID**:
   2. `telemetry` *(Optional)*: Local in-app gameplay efficiency & combo telemetry.
   3. `personalization` *(Optional)*: Controls **personalized vs. non-personalized Google AdMob ads** (`explicitConsentPersonalization`) and gameplay preference persistence.
 - **Non-Personalized Enforcement:** When `explicitConsentPersonalization === false`, AdMob ad requests MUST set `requestNonPersonalizedAdsOnly: true`.
-- **Instant Withdrawal & Wipe:** Users can toggle preferences anytime or tap **"Tüm Verilerimi Sil"** / **"Tüm Yerel Verileri Sil"** to immediately delete all SQLite tables (`leaderboard`, `telemetry`, `consent_records`, `adventure_state`).
+- **Instant Withdrawal & Wipe:** Users can toggle preferences anytime or tap **"Tüm Verilerimi Sil"** / **"Tüm Yerel Verileri Sil"** to immediately delete all SQLite tables (`leaderboard`, `telemetry`, `consent_records`, `adventure_state`) as well as signed-in Firebase Cloud Firestore `users/{uid}` and `leaderboard/{uid}_{mode}` documents and Firebase Auth user state.
 
 ---
 

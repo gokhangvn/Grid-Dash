@@ -449,6 +449,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         )}
         <div
           ref={gridContainerRef}
+          dir="ltr"
           onMouseLeave={() => {
             if (!dragState?.isDragging) {
               setHoverAnchor(null);
@@ -662,6 +663,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 {!piece.used && (
                   <>
                     <div
+                      dir="ltr"
                       className="grid gap-[2px]"
                       style={{
                         gridTemplateRows: `repeat(${rows}, ${miniSize}px)`,
@@ -703,6 +705,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       {/* Floating 1:1 Dragged Ghost Under Pointer (with upward touch offset) */}
       {dragState?.isDragging && (
         <div
+          dir="ltr"
           className="pointer-events-none fixed z-50"
           style={{
             left: `${dragState.clientX}px`,

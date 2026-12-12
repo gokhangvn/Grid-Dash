@@ -63,10 +63,14 @@ async function main() {
     const dbMod = await viteServer.ssrLoadModule('/src/db/sqliteDb.ts');
     const adMobMod = await viteServer.ssrLoadModule('/src/services/adMobService.ts');
     const legalMod = await viteServer.ssrLoadModule('/src/legal/legalContent.ts');
+    const i18nMod = await viteServer.ssrLoadModule('/src/i18n/translations.ts');
+    const storageMod = await viteServer.ssrLoadModule('/src/utils/storage.ts');
+    const firebaseMod = await viteServer.ssrLoadModule('/src/services/firebaseService.ts');
 
     const {
       GRID_SIZE,
       BLOCK_SHAPES,
+      ADVENTURE_TEMPLATE_COUNT,
       createEmptyGrid,
       createAdventureGrid,
       generateTray,
@@ -79,9 +83,12 @@ async function main() {
       calculateOccupancyPct,
     } = shapesMod;
 
-    const { gridSqliteDb } = dbMod;
+    const { gridSqliteDb, ACTIVE_SESSION_KEY } = dbMod;
     const { adMobService, defaultSubscriptionHook } = adMobMod;
     const { LEGAL_VERSION, KVKK_AYDINLATMA_METNI, ACIK_RIZA_METNI, GIZLILIK_POLITIKASI } = legalMod;
+    const { LANGUAGE_OPTIONS, getUiTranslations, getAdventureLevelTitle, isRtlLanguage } = i18nMod;
+    const { PLAYER_ACCOUNT_KEY, loadPlayerAccount, savePlayerAccount, loadActiveSession } = storageMod;
+    const { isFirebaseConfigured } = firebaseMod;
 
     console.log('\n[1/5] Core 8x8 Grid & Shapes Engine');
 
@@ -216,6 +223,47 @@ async function main() {
 
       const adv1 = createAdventureGrid(1);
       assert.ok(adv1.targetScore > 0 && adv1.targetLines > 0 && adv1.title.length > 0);
+      assert.equal(ADVENTURE_TEMPLATE_COUNT, 15);
+      const uniqueBoards = new Set();
+      for (let lvl = 1; lvl <= 15; lvl += 1) {
+        const adv = createAdventureGrid(lvl);
+        assert.equal(adv.grid.length, 8);
+        uniqueBoards.add(JSON.stringify(adv.grid));
+      }
+      assert.equal(uniqueBoards.size, 15, 'All 15 Adventure levels should have unique templates');
+    });
+
+    await runTest('12-language i18n integrity, Arabic RTL direction & legacy plaintext password purge', () => {
+      assert.equal(LANGUAGE_OPTIONS.length, 12);
+      assert.equal(isRtlLanguage('ar'), true);
+      assert.equal(isRtlLanguage('tr'), false);
+
+      for (const opt of LANGUAGE_OPTIONS) {
+        const bundle = getUiTranslations(opt.code);
+        assert.ok(bundle.classic && bundle.adventure && bundle.undoBtn && bundle.tutorialTitle);
+        assert.ok(bundle.cloudAccountTitle && bundle.selectLevelBtn);
+      }
+
+      const arTitle = getAdventureLevelTitle(11, 'ar');
+      assert.match(arTitle, /^11\./);
+
+      // Verify legacy plaintext password in localStorage is automatically stripped on load
+      globalThis.window.localStorage.setItem(
+        PLAYER_ACCOUNT_KEY,
+        JSON.stringify({
+          playerName: 'Test Oyuncu',
+          username: 'tester',
+          password: 'legacy-plaintext-password',
+          avatarPreset: '🚀',
+        })
+      );
+      const loaded = loadPlayerAccount();
+      assert.equal('password' in loaded, false);
+      const persistedRaw = globalThis.window.localStorage.getItem(PLAYER_ACCOUNT_KEY);
+      assert.ok(persistedRaw && !persistedRaw.includes('legacy-plaintext-password'));
+
+      // Verify isFirebaseConfigured returns boolean safely
+      assert.equal(typeof isFirebaseConfigured(), 'boolean');
     });
 
     console.log('\n[2/5] SQLite Persistence, Querying, Telemetry Gating & Wipe');
@@ -303,6 +351,118 @@ async function main() {
       assert.equal(gridSqliteDb.getLeaderboard().length, 0);
       assert.equal(gridSqliteDb.getConsent(), null);
       assert.equal(globalThis.window.localStorage.getItem('griddash_sqlite_v1'), null);
+    });
+
+    await runTest('SQLite security: rejects SQL injection, comments, UNION, PRAGMA & preserves rows', () => {
+      gridSqliteDb.wipeAllUserData();
+      gridSqliteDb.init();
+      gridSqliteDb.recordScore('classic', 950, 2, 7, 1);
+
+      const injectionPayloads = [
+        'SELECT * FROM leaderboard; DROP TABLE leaderboard',
+        'SELECT * FROM leaderboard -- bypass',
+        'SELECT * FROM leaderboard /* comment */',
+        'SELECT * FROM leaderboard UNION SELECT * FROM sqlite_master',
+        'PRAGMA table_info(leaderboard)',
+      ];
+      for (const payload of injectionPayloads) {
+        const res = gridSqliteDb.runCustomReadQuery(payload);
+        assert.ok(res.error, `Expected injection payload to fail: ${payload}`);
+      }
+      assert.equal(gridSqliteDb.getLeaderboard(10).length, 1);
+      assert.equal(gridSqliteDb.getHighScore('classic'), 950);
+    });
+
+    await runTest('SQLite security: bounded LIKE matcher prevents ReDoS & blocks prototype leakage', () => {
+      gridSqliteDb.wipeAllUserData();
+      gridSqliteDb.saveConsent({
+        kvkkAccepted: true,
+        explicitConsentTelemetry: true,
+        explicitConsentPersonalization: false,
+        consentTimestamp: new Date().toISOString(),
+        policyVersion: LEGAL_VERSION,
+      });
+      gridSqliteDb.logTelemetry('redos_probe', { sample: `${'a'.repeat(120)}c` });
+
+      const tStart = performance.now();
+      const likeRes = gridSqliteDb.runCustomReadQuery(
+        "SELECT id FROM telemetry WHERE payload LIKE '%a%a%a%a%a%a%a%a%a%a%a%a%a%a%a%a%a%a%a%a%b'"
+      );
+      const elapsedMs = performance.now() - tStart;
+      assert.equal(likeRes.error, undefined);
+      assert.equal(likeRes.rowCount, 0);
+      assert.ok(elapsedMs < 100, `LIKE query took too long (${elapsedMs.toFixed(1)} ms)`);
+
+      const protoPayloads = [
+        'SELECT constructor FROM leaderboard',
+        'SELECT id AS __proto__ FROM leaderboard',
+        'SELECT * FROM leaderboard WHERE __proto__ IS NOT NULL',
+        'SELECT * FROM leaderboard ORDER BY toString DESC',
+        'SELECT id FROM leaderboard GROUP BY constructor',
+        'SELECT COUNT(constructor) FROM leaderboard',
+      ];
+      for (const payload of protoPayloads) {
+        const res = gridSqliteDb.runCustomReadQuery(payload);
+        assert.ok(res.error, `Expected prototype payload to fail: ${payload}`);
+      }
+    });
+
+    await runTest('Input & deserialization hardening: NaN/bounds guards, SVG avatar block, session schema', () => {
+      gridSqliteDb.wipeAllUserData();
+      const row = gridSqliteDb.recordScore(
+        'classic',
+        Number.NaN,
+        -5,
+        Number.POSITIVE_INFINITY,
+        0
+      );
+      assert.equal(row.score, 0);
+      assert.equal(row.max_combo, 0);
+      assert.equal(row.lines_cleared, 0);
+      assert.equal(row.level_reached, 1);
+
+      const nanAdventure = createAdventureGrid(Number.NaN);
+      assert.equal(nanAdventure.grid.length, 8);
+      assert.match(nanAdventure.title, /^1\./);
+
+      savePlayerAccount({
+        playerName: 'SecurityTester',
+        username: 'tester',
+        avatarDataUrl: 'data:image/svg+xml;base64,PHN2Zy8+',
+        avatarPreset: '👑',
+        updatedAt: new Date().toISOString(),
+      });
+      const loadedSvgBlocked = loadPlayerAccount();
+      assert.equal(loadedSvgBlocked.avatarDataUrl, null);
+
+      const validPng = 'data:image/png;base64,iVBORw0KGgo=';
+      savePlayerAccount({
+        playerName: 'SecurityTester',
+        username: 'tester',
+        avatarDataUrl: validPng,
+        avatarPreset: '👑',
+        updatedAt: new Date().toISOString(),
+      });
+      assert.equal(loadPlayerAccount().avatarDataUrl, validPng);
+
+      const badGrid = Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => null));
+      badGrid[0][0] = '__proto__';
+      globalThis.window.localStorage.setItem(
+        ACTIVE_SESSION_KEY,
+        JSON.stringify({
+          mode: 'classic',
+          level: 1,
+          grid: badGrid,
+          tray: generateTray(createEmptyGrid()),
+          movesCount: 2,
+          score: 20,
+        })
+      );
+      assert.equal(loadActiveSession(), null);
+
+      const vueSrc = readText('src/vue-widget/LiveStatsWidget.js');
+      assert.doesNotMatch(vueSrc, /\btemplate\s*:/);
+      assert.match(vueSrc, /\bh\(/);
     });
 
     console.log('\n[3/5] Google AdMob Monetization & Non-Personalized Consent Enforcement');
